@@ -82,6 +82,39 @@ function makePool(): Pool {
   p.on("error", (err) => {
     console.error("[db-pool] idle client error:", err?.message || err);
   });
+  // 冷启动/网络抖动时首条查询可能连接超时(ETIMEDOUT)或被重置。
+  // 对连接级瞬态错误自动重试（查询幂等：均为单条语句，重试安全）。
+  const TRANSIENT = new Set([
+    "ETIMEDOUT",
+    "ECONNRESET",
+    "ECONNREFUSED",
+    "EPIPE",
+    "ENOTFOUND",
+    "57P01", // admin shutdown
+    "57P03", // cannot connect now
+    "08006", // connection failure
+    "08003", // connection does not exist
+    "08004", // rejected
+  ]);
+  const rawQuery = p.query.bind(p);
+  const queryWithRetry = async function (
+    this: Pool,
+    ...args: any[]
+  ): Promise<any> {
+    let lastErr: any;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        return await (rawQuery as any)(...args);
+      } catch (e: any) {
+        lastErr = e;
+        const code = e?.code || e?.cause?.code;
+        if (!TRANSIENT.has(code)) throw e;
+        await new Promise((r) => setTimeout(r, 200 * attempt));
+      }
+    }
+    throw lastErr;
+  };
+  p.query = queryWithRetry as any;
   return p;
 }
 

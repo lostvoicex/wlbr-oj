@@ -42,10 +42,16 @@ export async function POST(req: NextRequest) {
   const encoder = new TextEncoder();
   const stream = new ReadableStream({
     async start(controller) {
+      let closed = false;
       const send = (event: string, data: unknown) => {
-        controller.enqueue(
-          encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`),
-        );
+        if (closed) return; // 客户端已断开，不再写入
+        try {
+          controller.enqueue(
+            encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`),
+          );
+        } catch {
+          closed = true; // controller 已关闭/出错，静默丢弃后续事件
+        }
       };
       try {
         const result = await generateQuestions(
@@ -79,8 +85,18 @@ export async function POST(req: NextRequest) {
           send("error", { ok: false, error: "AI 出题失败，请稍后重试或降低批量" });
         }
       } finally {
-        controller.close();
+        if (!closed) {
+          closed = true;
+          try {
+            controller.close();
+          } catch {
+            /* 已关闭则忽略 */
+          }
+        }
       }
+    },
+    cancel() {
+      /* 客户端主动断开：标记即可，start 内 send 会因 closed 静默停止 */
     },
   });
 
