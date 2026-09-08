@@ -5,7 +5,8 @@ import { LlmError } from "@/lib/llm";
 import { requireTeacher } from "../classes/route";
 
 export async function POST(request: NextRequest) {
-  if (!(await requireTeacher(request)))
+  const au = await requireTeacher(request);
+  if (!au)
     return NextResponse.json({ ok: false, error: "未授权" }, { status: 401 });
   const body = await request.json();
   const knowledgePoint = body.knowledgePoint || "综合";
@@ -16,7 +17,7 @@ export async function POST(request: NextRequest) {
 
   try {
     const result = await generateQuestions(
-      { knowledgePoint, difficulty, language, headers },
+      { knowledgePoint, difficulty, language, headers, teacherId: au.id },
       type,
     );
     return NextResponse.json({

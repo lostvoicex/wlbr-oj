@@ -1,11 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getStore } from "@/lib/db";
+import { getStore, canStudentSeeQuestion } from "@/lib/db";
 
 /** 选择/判断通用判分：answer ∈ 正确集合则对。 */
 export async function POST(request: NextRequest) {
   const { studentId, questionId, answer } = await request.json();
   if (!studentId || !questionId || answer === undefined) {
     return NextResponse.json({ ok: false, error: "参数不完整" });
+  }
+  // 数据隔离：学生只能提交本班教师私有题库的题
+  if (!(await canStudentSeeQuestion(Number(studentId), Number(questionId)))) {
+    return NextResponse.json({ ok: false, error: "题目不存在" });
   }
   const store = getStore();
   const q = await store.getQuestion(Number(questionId));

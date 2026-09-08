@@ -9,6 +9,13 @@ export async function GET(request: NextRequest) {
   const store = getStore();
   const q = await store.getQuestion(id);
   if (!q) return NextResponse.json({ ok: false, error: "题目不存在" });
+  // 数据隔离：学生只能访问本班教师私有题库，不能看别班教师的题
+  if (studentId && q.teacher_id) {
+    const student = await store.getStudent(studentId);
+    const cls = student ? await store.getClass(student.class_id) : undefined;
+    if (!cls || cls.teacher_id !== q.teacher_id)
+      return NextResponse.json({ ok: false, error: "题目不存在" });
+  }
   const solved = studentId ? await store.hasSolved(studentId, id, true) : false;
   return NextResponse.json({
     ok: true,

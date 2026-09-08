@@ -2,11 +2,13 @@
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { api } from "@/lib/client";
 import { BrandLogo, BRAND_NAME } from "@/components/brand";
 
 export default function TeacherLogin() {
   const router = useRouter();
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -15,16 +17,22 @@ export default function TeacherLogin() {
     setError("");
     setLoading(true);
     try {
-      const r = await api<{ ok: boolean; token?: string }>("/api/teacher/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password }),
-      });
+      const r = await api<{ ok: boolean; token?: string; teacher?: any }>(
+        "/api/teacher/login",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username, password }),
+        }
+      );
       if (r.ok && r.token) {
-        localStorage.setItem("oj_teacher", JSON.stringify({ token: r.token }));
+        localStorage.setItem(
+          "oj_teacher",
+          JSON.stringify({ token: r.token, teacher: r.teacher })
+        );
         router.replace("/teacher");
       } else {
-        setError("密码不对哦，请再试一次");
+        setError("用户名或密码不对哦，请再试一次");
       }
     } catch (e: any) {
       setError(e?.message || "网络开小差啦，再试一次");
@@ -41,20 +49,24 @@ export default function TeacherLogin() {
           <BrandLogo size={64} variant="white" />
         </div>
         <h1 className="mb-1 text-center text-xl font-black text-slate-800">
-          {BRAND_NAME} · 老师管理后台
+          {BRAND_NAME} · 教师工作台
         </h1>
-        <p className="mb-1 text-center text-sm text-slate-400">
-          请输入管理密码
+        <p className="mb-6 text-center text-sm text-slate-400">
+          请使用管理员分配的教师账号登录 · 演示教师 demo / demo123
         </p>
-        <p className="mb-6 text-center text-xs text-amber-500">
-          初始密码：oj2026（登录后请修改）
-        </p>
+        <input
+          type="text"
+          value={username}
+          onChange={(e) => setUsername(e.target.value)}
+          placeholder="登录用户名"
+          className="mb-4 w-full rounded-xl border-2 border-slate-200 px-4 py-3 outline-none focus:border-indigo-400"
+        />
         <input
           type="password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && login()}
-          placeholder="管理密码"
+          placeholder="登录密码"
           className="mb-4 w-full rounded-xl border-2 border-slate-200 px-4 py-3 outline-none focus:border-indigo-400"
         />
         {error && (
@@ -69,12 +81,14 @@ export default function TeacherLogin() {
         >
           {loading ? "验证中…" : "登录"}
         </button>
-        <button
-          onClick={() => router.push("/")}
-          className="mt-4 w-full text-center text-sm text-slate-400 hover:text-slate-600"
-        >
-          ← 返回学生入口
-        </button>
+        <div className="mt-5 flex items-center justify-between text-sm text-slate-400">
+          <button onClick={() => router.push("/")} className="hover:text-slate-600">
+            ← 学生入口
+          </button>
+          <Link href="/admin/login" className="hover:text-slate-600">
+            我是管理员 →
+          </Link>
+        </div>
       </div>
     </main>
   );

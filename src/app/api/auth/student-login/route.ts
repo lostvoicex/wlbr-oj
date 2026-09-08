@@ -1,30 +1,40 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { getStore, verifyPassword } from "@/lib/db";
 
-export async function POST(request: NextRequest) {
-  const body = await request.json().catch(() => ({}));
-  const studentId = Number(body.studentId);
-  const password = String(body.password ?? "");
-  if (!studentId || !password) {
-    return NextResponse.json({ ok: false, error: "请选择名字并输入密码" });
+export async function POST(request: Request) {
+  try {
+    const body = await request.json().catch(() => ({}));
+    const classId = Number(body.classId);
+    const studentId = Number(body.studentId);
+    const password = String(body.password || "");
+
+    if (!classId || !studentId || !password) {
+      return NextResponse.json({ ok: false, error: "请选择合适的班级与姓名，并输入密码" }, { status: 200 });
+    }
+
+    const store = getStore();
+    const cls = await store.getClass(classId);
+    if (!cls) return NextResponse.json({ ok: false, error: "班级不存在，请重新输入班级码" }, { status: 200 });
+
+    const student = await store.getStudent(studentId);
+    if (!student || student.class_id !== classId) {
+      return NextResponse.json({ ok: false, error: "该学生不在此班级，请重新选择" }, { status: 200 });
+    }
+
+    const ok = await verifyPassword(password, student.password);
+    if (!ok) return NextResponse.json({ ok: false, error: "密码不对哦，再试试" }, { status: 200 });
+
+    return NextResponse.json({
+      ok: true,
+      student: {
+        id: student.id,
+        name: student.name,
+        classId: cls.id,
+        className: cls.name,
+        teacherId: cls.teacher_id,
+      },
+    });
+  } catch (e: any) {
+    return NextResponse.json({ ok: false, error: e?.message || "登录失败，请稍后重试" }, { status: 500 });
   }
-  const store = getStore();
-  const student = await store.getStudent(studentId);
-  if (!student) {
-    return NextResponse.json({ ok: false, error: "没有找到这个同学" });
-  }
-  const ok = verifyPassword(password, student.password);
-  if (!ok) {
-    return NextResponse.json({ ok: false, error: "密码不对，再想想～" });
-  }
-  const className = await store.getClassName(student.class_id);
-  return NextResponse.json({
-    ok: true,
-    student: {
-      id: student.id,
-      name: student.name,
-      classId: student.class_id,
-      className: className ?? "",
-    },
-  });
 }

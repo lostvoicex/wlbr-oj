@@ -3,15 +3,18 @@ import { getStore, verifyPassword } from "@/lib/db";
 import { signTeacherToken } from "@/lib/auth";
 
 export async function POST(request: NextRequest) {
-  const { password } = await request.json();
+  const { username, password } = await request.json();
   const store = getStore();
-  const hash = await store.getSetting("teacher_password_hash");
-  if (!hash || !verifyPassword(String(password || ""), hash)) {
-    return NextResponse.json({ ok: false, error: "老师密码不正确" });
+  const teacher = await store.getTeacherByUsername(String(username || "").trim());
+  if (!teacher || !verifyPassword(String(password || ""), teacher.password_hash)) {
+    return NextResponse.json({ ok: false, error: "用户名或密码不正确" });
+  }
+  if (!teacher.active) {
+    return NextResponse.json({ ok: false, error: "该教师账号已被停用，请联系管理员" });
   }
   return NextResponse.json({
     ok: true,
-    token: await signTeacherToken(),
-    initialPassword: process.env.TEACHER_PASSWORD || "oj2026",
+    token: await signTeacherToken(teacher.id),
+    teacher: { id: teacher.id, name: teacher.name, username: teacher.username },
   });
 }

@@ -12,6 +12,7 @@ export interface GenOptions {
   knowledgePoint: string;
   difficulty: number; // 1-5
   language: "cpp" | "python" | "both";
+  teacherId: number;
   headers?: Record<string, string>;
 }
 
@@ -348,7 +349,10 @@ async function validateAndInsert(
     if (over) return { type, title: str(raw.title), reason: `难度超纲：${over}` };
   }
 
-  const { id } = await getStore().insertQuestion(row as never);
+  const { id } = await getStore().insertQuestion(
+    { ...row, teacher_id: opts.teacherId } as never,
+    opts.teacherId,
+  );
   return { id, type, title: str(raw.title) };
 }
 

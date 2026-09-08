@@ -7,51 +7,36 @@ import { api } from "@/lib/client";
 import { FetchError } from "@/components/error-boundary";
 import { BrandLogo, BRAND_NAME } from "@/components/brand";
 
-interface ClassInfo {
+interface Row {
   id: number;
   name: string;
-  students: { id: number; name: string }[];
 }
 
 export default function LoginPage() {
   const router = useRouter();
-  const [classes, setClasses] = useState<ClassInfo[]>([]);
-  const [classId, setClassId] = useState<number | null>(null);
+  const [code, setCode] = useState("");
+  const [step, setStep] = useState<"code" | "pick">("code");
+  const [classInfo, setClassInfo] = useState<{ id: number; name: string } | null>(null);
+  const [students, setStudents] = useState<Row[]>([]);
   const [studentId, setStudentId] = useState<number | null>(null);
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const [classError, setClassError] = useState("");
+  const [lookupErr, setLookupErr] = useState("");
   const [retryTick, setRetryTick] = useState(0);
 
   useEffect(() => {
     if (loadStudent()) {
       router.replace("/student");
-      return;
     }
-    let cancelled = false;
-    (async () => {
-      setClassError("");
-      try {
-        const d = await api<{ classes: ClassInfo[] }>("/api/classes");
-        if (cancelled) return;
-        setClasses(d.classes || []);
-        if (d.classes?.length) setClassId(d.classes[0].id);
-      } catch (e: any) {
-        if (!cancelled) setClassError(e?.message || "加载失败，请重试");
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [router, retryTick]);
+  }, [router]);
 
-  const cur = classes.find((c) => c.id === classId) || null;
-
-  async function login() {
+  async function lookupClass() {
     setError("");
-    if (studentId === null) {
-      setError("先选一个名字吧～");
+    setLookupErr("");
+    const c = code.trim();
+    if (!/^\d{6}$/.test(c)) {
+      setError("请输入 6 位数字班级码");
       return;
     }
     setLoading(true);
@@ -59,12 +44,40 @@ export default function LoginPage() {
       const d = await api<{
         ok: boolean;
         error?: string;
-        student?: any;
-      }>("/api/auth/student-login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ studentId, password }),
-      });
+        class?: { id: number; name: string };
+        students?: Row[];
+      }>(`/api/classes?code=${encodeURIComponent(c)}`);
+      if (d.ok && d.class) {
+        setClassInfo(d.class);
+        setStudents(d.students || []);
+        setStudentId(null);
+        setStep("pick");
+      } else {
+        setLookupErr(d.error || "没有找到这个班级码");
+      }
+    } catch (e: any) {
+      setLookupErr(e?.message || "网络开小差啦，再试一次");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function login() {
+    setError("");
+    if (studentId === null || !classInfo) {
+      setError("先选一个名字吧～");
+      return;
+    }
+    setLoading(true);
+    try {
+      const d = await api<{ ok: boolean; error?: string; student?: any }>(
+        "/api/auth/student-login",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ classId: classInfo.id, studentId, password }),
+        }
+      );
       if (d.ok) {
         saveStudent({
           id: d.student.id,
@@ -93,90 +106,128 @@ export default function LoginPage() {
         <h1 className="text-3xl font-black text-white drop-shadow md:text-4xl">
           {BRAND_NAME}
         </h1>
-        <p className="mt-2 text-white/90">选上你的名字，一起闯关刷题吧！</p>
+        <p className="mt-2 text-white/90">输入班级码，找到你的名字一起闯关刷题吧！</p>
       </div>
 
       <div className="w-full max-w-2xl rounded-3xl bg-white/95 p-6 shadow-xl backdrop-blur md:p-8">
-        <label className="mb-2 block text-sm font-bold text-slate-600">
-          ① 选择你的班级
-        </label>
-        <div className="mb-5 flex flex-wrap gap-2">
-          {classes.map((c) => (
+        {step === "code" ? (
+          <>
+            <label className="mb-2 block text-sm font-bold text-slate-600">
+              ① 输入老师给的 6 位班级码
+            </label>
+            <input
+              autoFocus
+              value={code}
+              onChange={(e) =>
+                setCode(e.target.value.replace(/\D/g, "").slice(0, 6))
+              }
+              onKeyDown={(e) => e.key === "Enter" && lookupClass()}
+              placeholder="例如 481209"
+              inputMode="numeric"
+              className="mb-2 w-full rounded-xl border-2 border-slate-200 px-4 py-3 text-center text-2xl font-black tracking-[0.4em] text-slate-700 outline-none focus:border-indigo-400"
+            />
+
+            {lookupErr && (
+              <p className="mb-2 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-600">
+                {lookupErr}
+              </p>
+            )}
+            {error && (
+              <p className="mb-2 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-600">
+                {error}
+              </p>
+            )}
+
             <button
-              key={c.id}
-              onClick={() => {
-                setClassId(c.id);
-                setStudentId(null);
-              }}
-              className={`rounded-xl px-4 py-2 text-sm font-bold transition ${
-                classId === c.id
-                  ? "bg-indigo-500 text-white shadow"
-                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-              }`}
+              onClick={lookupClass}
+              disabled={loading}
+              className="mt-2 w-full rounded-2xl bg-gradient-to-r from-indigo-500 to-violet-500 py-3.5 text-lg font-black text-white shadow-lg transition hover:opacity-90 disabled:opacity-40"
             >
-              {c.name}
+              {loading ? "查找中…" : "下一步 🔍"}
             </button>
-          ))}
-          {classError ? (
-            <FetchError message={classError} onRetry={() => setRetryTick((t) => t + 1)} />
-          ) : classes.length === 0 && !loading ? (
-            <p className="text-sm text-slate-400">
-              还没有班级，请联系老师添加～
+            <p className="mt-3 text-center text-xs text-slate-400">
+              班级码问你的老师要哦
             </p>
-          ) : null}
-        </div>
-
-        <label className="mb-2 block text-sm font-bold text-slate-600">
-          ② 点一下，找到你的名字
-        </label>
-        <div className="mb-5 grid grid-cols-3 gap-2 sm:grid-cols-4">
-          {cur?.students.map((s) => (
+          </>
+        ) : (
+          <>
             <button
-              key={s.id}
-              onClick={() => setStudentId(s.id)}
-              className={`rounded-xl px-2 py-2.5 text-sm font-bold transition ${
-                studentId === s.id
-                  ? "bg-amber-400 text-white shadow ring-2 ring-amber-200"
-                  : "bg-slate-50 text-slate-700 hover:bg-amber-50"
-              }`}
+              onClick={() => setStep("code")}
+              className="mb-3 text-sm font-bold text-indigo-500 hover:text-indigo-600"
             >
-              {s.name}
+              ← 换一个班级码
             </button>
-          ))}
-        </div>
+            <p className="mb-3 rounded-xl bg-indigo-50 px-3 py-2 text-sm font-bold text-indigo-600">
+              {classInfo?.name}
+            </p>
 
-        <label className="mb-2 block text-sm font-bold text-slate-600">
-          ③ 输入你的密码
-        </label>
-        <input
-          type="password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && login()}
-          placeholder="请输入密码（老师会告诉你）"
-          className="mb-2 w-full rounded-xl border-2 border-slate-200 px-4 py-3 text-base outline-none focus:border-indigo-400"
-        />
+            <label className="mb-2 block text-sm font-bold text-slate-600">
+              ② 点一下，找到你的名字
+            </label>
+            <div className="mb-5 grid grid-cols-3 gap-2 sm:grid-cols-4">
+              {students.map((s) => (
+                <button
+                  key={s.id}
+                  onClick={() => setStudentId(s.id)}
+                  className={`rounded-xl px-2 py-2.5 text-sm font-bold transition ${
+                    studentId === s.id
+                      ? "bg-amber-400 text-white shadow ring-2 ring-amber-200"
+                      : "bg-slate-50 text-slate-700 hover:bg-amber-50"
+                  }`}
+                >
+                  {s.name}
+                </button>
+              ))}
+              {students.length === 0 && (
+                <p className="col-span-full text-sm text-slate-400">
+                  这个班级还没有学生，请联系老师添加～
+                </p>
+              )}
+            </div>
 
-        {error && (
-          <p className="mb-2 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-600">
-            {error}
-          </p>
+            <label className="mb-2 block text-sm font-bold text-slate-600">
+              ③ 输入你的密码
+            </label>
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && login()}
+              placeholder="请输入密码（老师会告诉你）"
+              className="mb-2 w-full rounded-xl border-2 border-slate-200 px-4 py-3 text-base outline-none focus:border-indigo-400"
+            />
+
+            {error && (
+              <p className="mb-2 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-600">
+                {error}
+              </p>
+            )}
+
+            <button
+              onClick={login}
+              disabled={loading || studentId === null}
+              className="mt-2 w-full rounded-2xl bg-gradient-to-r from-indigo-500 to-violet-500 py-3.5 text-lg font-black text-white shadow-lg transition hover:opacity-90 disabled:opacity-40"
+            >
+              {loading ? "登录中…" : "进入闯关 🎮"}
+            </button>
+          </>
         )}
 
-        <button
-          onClick={login}
-          disabled={loading || studentId === null}
-          className="mt-2 w-full rounded-2xl bg-gradient-to-r from-indigo-500 to-violet-500 py-3.5 text-lg font-black text-white shadow-lg transition hover:opacity-90 disabled:opacity-40"
-        >
-          {loading ? "登录中…" : "进入闯关 🎮"}
-        </button>
-
-        <button
-          onClick={() => router.push("/teacher/login")}
-          className="mt-4 w-full text-center text-sm text-slate-400 hover:text-slate-600"
-        >
-          我是老师，进入管理后台
-        </button>
+        <div className="mt-5 flex items-center justify-center gap-4 border-t border-slate-100 pt-4">
+          <button
+            onClick={() => router.push("/teacher/login")}
+            className="text-sm text-slate-400 hover:text-slate-600"
+          >
+            我是老师
+          </button>
+          <span className="text-slate-300">·</span>
+          <button
+            onClick={() => router.push("/admin/login")}
+            className="text-sm text-slate-400 hover:text-slate-600"
+          >
+            我是管理员
+          </button>
+        </div>
       </div>
     </main>
   );

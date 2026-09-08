@@ -2,10 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { tutorTurn } from "@/lib/tutor";
 import { getForwardHeaders } from "@/lib/forward";
 import { LlmError } from "@/lib/llm";
+import { canStudentSeeQuestion } from "@/lib/db";
 
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
+    if (!(await canStudentSeeQuestion(Number(body.studentId), Number(body.questionId)))) {
+      return NextResponse.json({ ok: false, code: "NO_ACCESS", reply: "这道题好像不在你的习题册里。", level: body.level, history: [] }, { status: 200 });
+    }
     const headers = getForwardHeaders(request.headers);
     const out = await tutorTurn({
       studentId: Number(body.studentId),

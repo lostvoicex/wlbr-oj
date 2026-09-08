@@ -114,6 +114,7 @@ export interface TestCase {
 }
 export interface Question {
   id: number;
+  teacher_id?: number | null;
   type: string;
   language: string;
   knowledge_point: string | null;
@@ -192,8 +193,23 @@ class Store {
   private async init(): Promise<void> {
     this.bootstrapping = true;
     try {
-      await this.migrate();
-      await this.seed();
+      // 并发/热更场景下 DDL 可能触发瞬态锁冲突(deadlock/serialization)，幂等重试
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await this.migrate();
+          await this.seed();
+          return;
+        } catch (e: any) {
+          const code = e?.code;
+          const transient =
+            code === "40P01" || code === "40001" || code === "55P03" || code === "53300";
+          if (transient && attempt <= 4) {
+            await new Promise((r) => setTimeout(r, 150 * attempt));
+            continue;
+          }
+          throw e;
+        }
+      }
     } finally {
       this.bootstrapping = false;
     }
@@ -269,26 +285,90 @@ class Store {
         key TEXT PRIMARY KEY,
         value TEXT
       );
+      CREATE TABLE IF NOT EXISTS admins(
+        id SERIAL PRIMARY KEY,
+        username TEXT UNIQUE NOT NULL,
+        password_hash TEXT NOT NULL,
+        created_at TIMESTAMPTZ DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS idx_admins_username ON admins(username);
+      CREATE TABLE IF NOT EXISTS teachers(
+        id SERIAL PRIMARY KEY,
+        username TEXT UNIQUE NOT NULL,
+        name TEXT NOT NULL,
+        password_hash TEXT NOT NULL,
+        active BOOLEAN NOT NULL DEFAULT true,
+        created_at TIMESTAMPTZ DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS idx_teachers_username ON teachers(username);
+      ALTER TABLE classes ADD COLUMN IF NOT EXISTS teacher_id INT REFERENCES teachers(id) ON DELETE CASCADE;
+      ALTER TABLE classes ADD COLUMN IF NOT EXISTS code VARCHAR(6);
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_classes_code ON classes(code) WHERE code IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS idx_classes_teacher ON classes(teacher_id);
+      ALTER TABLE questions ADD COLUMN IF NOT EXISTS teacher_id INT REFERENCES teachers(id) ON DELETE CASCADE;
+      CREATE INDEX IF NOT EXISTS idx_questions_teacher ON questions(teacher_id);
     `);
   }
 
   private async seed(): Promise<void> {
-    const teacherPassword = process.env.TEACHER_PASSWORD || "oj2026";
-    const s = await this.pool.query(
-      `SELECT COUNT(*)::int AS c FROM settings`,
-    );
-    if (!s.rows[0].c) {
-      await this.setSetting("teacher_password_hash", hashPassword(teacherPassword));
+    // 管理员（唯一，负责教师账号管理）
+    const a = await this.pool.query(`SELECT COUNT(*)::int AS c FROM admins`);
+    if (!a.rows[0].c) {
+      await this.pool.query(
+        `INSERT INTO admins(username,password_hash) VALUES($1,$2)`,
+        ["admin", hashPassword(process.env.ADMIN_PASSWORD || "admin123")],
+      );
     }
-    const q = await this.pool.query(
-      `SELECT COUNT(*)::int AS c FROM questions`,
+    // 默认演示教师
+    let demoTeacherId: number | null = null;
+    const t = await this.pool.query(`SELECT id FROM teachers WHERE username=$1`, ["demo"]);
+    if (t.rows.length) {
+      demoTeacherId = num(t.rows[0].id);
+    } else {
+      const ins = await this.pool.query(
+        `INSERT INTO teachers(username,name,password_hash) VALUES($1,$2,$3) RETURNING id`,
+        ["demo", "演示老师", hashPassword(process.env.DEMO_TEACHER_PASSWORD || "demo123")],
+      );
+      demoTeacherId = num(ins.rows[0].id);
+    }
+    // 兼容旧字段（旧版单密码，已不再用于登录）
+    if (!(await this.getSetting("teacher_password_hash"))) {
+      await this.setSetting("teacher_password_hash", hashPassword(process.env.TEACHER_PASSWORD || "oj2026"));
+    }
+    // 演示班（含班级码，归属演示教师）
+    const c = await this.pool.query(`SELECT COUNT(*)::int AS c FROM classes`);
+    if (!c.rows[0].c) {
+      const code = await this.genClassCode();
+      const cid = await this.createClass("启蒙一班 · 演示班", demoTeacherId!, code);
+      for (const nm of ["小阳", "小宇", "小涵", "小艺"]) {
+        await this.addStudent(cid, nm, hashPassword("123456"));
+      }
+    }
+    // 回填：历史遗留班级（无 teacher_id）挂到演示教师
+    const orphan = await this.pool.query(
+      `SELECT id FROM classes WHERE teacher_id IS NULL`,
     );
+    for (const r of orphan.rows) {
+      await this.pool.query(`UPDATE classes SET teacher_id=$1 WHERE id=$2`, [
+        demoTeacherId,
+        num(r.id),
+      ]);
+    }
+    // 回填：给缺班级码的班级补 code
+    const noCode = await this.pool.query(`SELECT id FROM classes WHERE code IS NULL`);
+    for (const r of noCode.rows) {
+      const code = await this.genClassCode();
+      await this.pool.query(`UPDATE classes SET code=$1 WHERE id=$2`, [code, num(r.id)]);
+    }
+    // 样例题归入演示教师私有题库
+    const q = await this.pool.query(`SELECT COUNT(*)::int AS c FROM questions`);
     if (!q.rows[0].c) {
       for (const sample of getSampleQuestions()) {
         await this.pool.query(
-          `INSERT INTO questions(type,language,knowledge_point,difficulty,title,stem,options,answer,analysis,reference_code,test_cases,time_limit_ms,memory_limit_mb)
-           VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+          `INSERT INTO questions(teacher_id,type,language,knowledge_point,difficulty,title,stem,options,answer,analysis,reference_code,test_cases,time_limit_ms,memory_limit_mb)
+           VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
           [
+            demoTeacherId,
             sample.type,
             sample.language ?? "both",
             sample.knowledge_point ?? "",
@@ -306,13 +386,10 @@ class Store {
         );
       }
     }
-    const c = await this.pool.query(`SELECT COUNT(*)::int AS c FROM classes`);
-    if (!c.rows[0].c) {
-      const cid = await this.createClass("启蒙一班 · 演示班");
-      for (const nm of ["小阳", "小宇", "小涵", "小艺"]) {
-        await this.addStudent(cid, nm, hashPassword("123456"));
-      }
-    }
+    // 回填：历史遗留题目（无 teacher_id）归入演示教师
+    await this.pool.query(`UPDATE questions SET teacher_id=$1 WHERE teacher_id IS NULL`, [
+      demoTeacherId,
+    ]);
   }
 
   /* ---------- 设置 ---------- */
@@ -335,21 +412,175 @@ class Store {
   }
 
   /* ---------- 班级 / 学生 ---------- */
+  /** 生成 6 位唯一班级码 */
+  async genClassCode(): Promise<string> {
+    await this.ensure();
+    for (let i = 0; i < 50; i++) {
+      const code = String(Math.floor(100000 + Math.random() * 900000));
+      const r = await this.pool.query(`SELECT 1 FROM classes WHERE code=$1`, [code]);
+      if (!r.rows.length) return code;
+    }
+    return String(Date.now() % 1000000).padStart(6, "0");
+  }
+
   async listClasses(): Promise<any[]> {
     await this.ensure();
-    const r = await this.pool.query(
-      `SELECT id, name FROM classes ORDER BY id ASC`,
-    );
+    const r = await this.pool.query(`SELECT id, name FROM classes ORDER BY id ASC`);
     return r.rows.map((row) => ({ id: num(row.id), name: str(row.name) }));
   }
 
-  async createClass(name: string): Promise<number> {
+  /** 某教师的班级列表（含班级码与学生数） */
+  async listClassesByTeacher(teacherId: number): Promise<any[]> {
     await this.ensure();
     const r = await this.pool.query(
-      `INSERT INTO classes(name) VALUES($1) RETURNING id`,
-      [name],
+      `SELECT c.id, c.name, c.code,
+              (SELECT COUNT(*)::int FROM students s WHERE s.class_id=c.id) AS student_count,
+              COALESCE((
+                SELECT json_agg(json_build_object('id', s.id, 'name', s.name) ORDER BY s.id)
+                FROM students s WHERE s.class_id=c.id
+              ), '[]'::json) AS students
+       FROM classes c WHERE c.teacher_id=$1 ORDER BY c.id ASC`,
+      [teacherId],
+    );
+    return r.rows.map((row) => ({
+      id: num(row.id),
+      name: str(row.name),
+      code: row.code ? str(row.code) : null,
+      studentCount: num(row.student_count),
+      students: Array.isArray(row.students) ? row.students : [],
+    }));
+  }
+
+  /** 按 id 查找班级（含所属教师） */
+  async getClass(id: number): Promise<any | null> {
+    await this.ensure();
+    const r = await this.pool.query(`SELECT id, name, teacher_id, code FROM classes WHERE id=$1`, [id]);
+    return r.rows[0] ?? null;
+  }
+
+  /** 按班级码查找班级 */
+  async classByCode(code: string): Promise<any | null> {
+    await this.ensure();
+    const r = await this.pool.query(
+      `SELECT id, name, teacher_id FROM classes WHERE code=$1`,
+      [code],
+    );
+    return r.rows[0] ?? null;
+  }
+
+  /** 班级是否属于指定教师 */
+  async classBelongsToTeacher(classId: number, teacherId: number): Promise<boolean> {
+    await this.ensure();
+    const r = await this.pool.query(
+      `SELECT 1 FROM classes WHERE id=$1 AND teacher_id=$2`,
+      [classId, teacherId],
+    );
+    return r.rows.length > 0;
+  }
+
+  async createClass(name: string, teacherId: number, code: string): Promise<number> {
+    await this.ensure();
+    const r = await this.pool.query(
+      `INSERT INTO classes(name, teacher_id, code) VALUES($1,$2,$3) RETURNING id`,
+      [name, teacherId, code],
     );
     return num(r.rows[0].id);
+  }
+
+  /** 学生归属的教师 id（用于隔离学生可见题库） */
+  async teacherIdByStudent(studentId: number): Promise<number | null> {
+    await this.ensure();
+    const r = await this.pool.query(
+      `SELECT c.teacher_id FROM students s JOIN classes c ON c.id=s.class_id WHERE s.id=$1`,
+      [studentId],
+    );
+    return r.rows[0] ? num(r.rows[0].teacher_id) : null;
+  }
+
+  /** 题目是否属于指定教师 */
+  async questionBelongsToTeacher(questionId: number, teacherId: number): Promise<boolean> {
+    await this.ensure();
+    const r = await this.pool.query(
+      `SELECT 1 FROM questions WHERE id=$1 AND teacher_id=$2`,
+      [questionId, teacherId],
+    );
+    return r.rows.length > 0;
+  }
+
+  // ---------- 管理员 / 教师账号 ----------
+  async getAdminByUsername(username: string): Promise<any | null> {
+    await this.ensure();
+    const r = await this.pool.query(`SELECT * FROM admins WHERE username=$1`, [username]);
+    return r.rows[0] ?? null;
+  }
+  async getAdminById(id: number): Promise<any | null> {
+    await this.ensure();
+    const r = await this.pool.query(`SELECT * FROM admins WHERE id=$1`, [id]);
+    return r.rows[0] ?? null;
+  }
+
+  async listTeachers(): Promise<any[]> {
+    await this.ensure();
+    const r = await this.pool.query(
+      `SELECT t.id, t.username, t.name, t.active, t.created_at,
+              (SELECT COUNT(*)::int FROM classes c WHERE c.teacher_id=t.id) AS class_count,
+              (SELECT COUNT(*)::int FROM students s JOIN classes c ON c.teacher_id=t.id AND s.class_id=c.id) AS student_count
+       FROM teachers t ORDER BY t.id ASC`,
+    );
+    return r.rows.map((row) => ({
+      id: num(row.id),
+      username: str(row.username),
+      name: str(row.name),
+      active: !!row.active,
+      classCount: num(row.class_count),
+      studentCount: num(row.student_count),
+    }));
+  }
+
+  async getTeacher(id: number): Promise<any | null> {
+    await this.ensure();
+    const r = await this.pool.query(`SELECT id, username, name, active, password_hash FROM teachers WHERE id=$1`, [id]);
+    return r.rows[0] ?? null;
+  }
+
+  async getTeacherByUsername(username: string): Promise<any | null> {
+    await this.ensure();
+    const r = await this.pool.query(`SELECT id, username, name, active, password_hash FROM teachers WHERE username=$1`, [username]);
+    return r.rows[0] ?? null;
+  }
+
+  async teacherUsernameTaken(username: string, excludeId?: number): Promise<boolean> {
+    await this.ensure();
+    const r = await this.pool.query(
+      `SELECT 1 FROM teachers WHERE username=$1${Number.isFinite(excludeId) ? " AND id<>$2" : ""}`,
+      Number.isFinite(excludeId) ? [username, excludeId] : [username],
+    );
+    return r.rows.length > 0;
+  }
+
+  async createTeacher(name: string, username: string, passwordHash: string): Promise<number> {
+    await this.ensure();
+    const r = await this.pool.query(
+      `INSERT INTO teachers(name, username, password_hash) VALUES($1,$2,$3) RETURNING id`,
+      [name, username, passwordHash],
+    );
+    return num(r.rows[0].id);
+  }
+
+  async setTeacherActive(id: number, active: boolean): Promise<void> {
+    await this.ensure();
+    await this.pool.query(`UPDATE teachers SET active=$2 WHERE id=$1`, [id, active]);
+  }
+
+  async setTeacherPassword(id: number, passwordHash: string): Promise<void> {
+    await this.ensure();
+    await this.pool.query(`UPDATE teachers SET password_hash=$2 WHERE id=$1`, [id, passwordHash]);
+  }
+
+  async deleteTeacher(id: number): Promise<void> {
+    await this.ensure();
+    // FK 级联（teachers → classes/questions → students → submissions/stats/tutor_states）自动清理
+    await this.pool.query(`DELETE FROM teachers WHERE id=$1`, [id]);
   }
 
   async deleteClass(id: number): Promise<void> {
@@ -413,6 +644,11 @@ class Store {
     return num(r.rows[0].id);
   }
 
+  async setStudentPassword(id: number, hashedPassword: string): Promise<void> {
+    await this.ensure();
+    await this.pool.query(`UPDATE students SET password=$2 WHERE id=$1`, [id, hashedPassword]);
+  }
+
   async removeStudent(id: number): Promise<void> {
     await this.ensure();
     await this.pool.query(`DELETE FROM submissions WHERE student_id=$1`, [id]);
@@ -422,12 +658,16 @@ class Store {
   }
 
   /* ---------- 题目 ---------- */
-  async insertQuestion(q: InsertQuestionInput): Promise<{ id: number }> {
+  async insertQuestion(
+    q: InsertQuestionInput,
+    teacherId: number,
+  ): Promise<{ id: number }> {
     await this.ensure();
     const r = await this.pool.query(
-      `INSERT INTO questions(type,language,knowledge_point,difficulty,title,stem,options,answer,analysis,reference_code,test_cases,time_limit_ms,memory_limit_mb)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
+      `INSERT INTO questions(teacher_id,type,language,knowledge_point,difficulty,title,stem,options,answer,analysis,reference_code,test_cases,time_limit_ms,memory_limit_mb)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
       [
+        teacherId,
         q.type,
         q.language ?? "both",
         q.knowledge_point ?? "",
@@ -460,6 +700,7 @@ class Store {
       analysis: str(row.analysis) || null,
       reference_code: str(row.reference_code) || null,
       test_cases: jparse(row.test_cases),
+      teacher_id: row.teacher_id != null ? num(row.teacher_id) : null,
       time_limit_ms: num(row.time_limit_ms),
       memory_limit_mb: num(row.memory_limit_mb),
       submit_count: num(row.submit_count),
@@ -478,15 +719,22 @@ class Store {
     return r.rows[0] ? this.rowToQuestion(r.rows[0]) : undefined;
   }
 
-  async listQuestions(filter: {
-    type?: string;
-    difficulty?: number;
-    knowledge_point?: string;
-    language?: string;
-  } = {}): Promise<Question[]> {
+  async listQuestions(
+    filter: {
+      type?: string;
+      difficulty?: number;
+      knowledge_point?: string;
+      language?: string;
+    } = {},
+    teacherId?: number,
+  ): Promise<Question[]> {
     await this.ensure();
     const conds: string[] = [`status='active'`];
     const params: any[] = [];
+    if (teacherId) {
+      params.push(teacherId);
+      conds.push(`teacher_id=$${params.length}`);
+    }
     if (filter.type && filter.type !== "all") {
       params.push(filter.type);
       conds.push(`type=$${params.length}`);
@@ -863,4 +1111,19 @@ let _store: Store | null = null;
 export function getStore(): Store {
   if (!_store) _store = new Store();
   return _store;
+}
+
+/** 服务端数据隔离：校验某学生是否可看到/作答某题（题目必须属于该学生班级所在教师）。 */
+export async function canStudentSeeQuestion(
+  studentId: number,
+  questionId: number,
+): Promise<boolean> {
+  const store = getStore();
+  const q = await store.getQuestion(questionId);
+  if (!q) return false;
+  if (!q.teacher_id) return true; // 兼容无归属的历史题
+  const student = await store.getStudent(studentId);
+  if (!student) return false;
+  const cls = await store.getClass(student.class_id);
+  return !!cls && cls.teacher_id === q.teacher_id;
 }

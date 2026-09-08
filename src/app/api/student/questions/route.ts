@@ -8,15 +8,27 @@ export async function GET(request: NextRequest) {
   const solved = studentId
     ? await store.solvedQuestionIds(studentId)
     : new Set<number>();
+  // 数据隔离：学生只能看到本班教师私有题库里的题
+  let teacherId: number | undefined;
+  if (studentId) {
+    const student = await store.getStudent(studentId);
+    if (student) {
+      const cls = await store.getClass(student.class_id);
+      teacherId = cls?.teacher_id;
+    }
+  }
   const questions = (
-    await store.listQuestions({
-      type: sp.get("type") || "all",
-      difficulty: sp.get("difficulty")
-        ? Number(sp.get("difficulty"))
-        : undefined,
-      knowledge_point: sp.get("knowledgePoint") || "all",
-      language: sp.get("language") || "all",
-    })
+    await store.listQuestions(
+      {
+        type: sp.get("type") || "all",
+        difficulty: sp.get("difficulty")
+          ? Number(sp.get("difficulty"))
+          : undefined,
+        knowledge_point: sp.get("knowledgePoint") || "all",
+        language: sp.get("language") || "all",
+      },
+      teacherId,
+    )
   ).map((q) => ({
     id: q.id,
     type: q.type,

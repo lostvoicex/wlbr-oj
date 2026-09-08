@@ -164,6 +164,27 @@ function ClassCard({ cls, onChanged }: { cls: any; onChanged: () => void }) {
     await tapi(`/api/teacher/students/${id}`, { method: "DELETE" });
     onChanged();
   }
+  async function resetPwd(id: number, nm: string) {
+    const p = prompt(`重置「${nm}」的密码为？（默认 123456）`, "123456");
+    if (p === null) return;
+    const pass = String(p).trim();
+    if (!pass || pass.length < 4) return alert("密码至少 4 位");
+    await tapi(`/api/teacher/students/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ password: pass }),
+    });
+    setMsg(`已重置「${nm}」的密码`);
+    setTimeout(() => setMsg(""), 2500);
+  }
+  async function copyCode(code: string) {
+    try {
+      await navigator.clipboard.writeText(code);
+      setMsg("班级码已复制，发给学生即可进入");
+      setTimeout(() => setMsg(""), 2500);
+    } catch {
+      /* ignore */
+    }
+  }
   async function delClass() {
     if (confirm(`确定删除班级「${cls.name}」及其所有学生吗？`)) {
       await tapi(`/api/teacher/classes/${cls.id}`, { method: "DELETE" });
@@ -180,9 +201,20 @@ function ClassCard({ cls, onChanged }: { cls: any; onChanged: () => void }) {
             {cls.studentCount} 名学生
           </span>
         </h3>
-        <button onClick={delClass} className="text-sm text-rose-500 hover:underline">
-          删除班级
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => cls.code && copyCode(cls.code)}
+            title="复制班级码发给学生"
+            className="inline-flex items-center gap-1 rounded-lg bg-amber-100 px-2.5 py-1 text-sm font-bold text-amber-700 hover:bg-amber-200"
+          >
+            <span>班级码</span>
+            <span className="tracking-wider">{cls.code}</span>
+            <span className="text-xs font-normal opacity-70">⧉</span>
+          </button>
+          <button onClick={delClass} className="text-sm text-rose-500 hover:underline">
+            删除班级
+          </button>
+        </div>
       </div>
 
       <div className="mb-3 flex flex-wrap gap-2">

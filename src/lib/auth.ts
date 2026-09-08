@@ -1,9 +1,11 @@
 /**
- * 教师端鉴权：基于服务端密钥 + HMAC 的简单 token。
- * 服务端密钥持久化在 settings，避免重启后失效。
+ * 三角色鉴权：admin / teacher / student。
+ * 基于服务端密钥 + HMAC 的 token。服务端密钥持久化在 settings，避免重启后失效。
+ * 学生端走会话（localStorage），不签发角色 token。
  */
 import crypto from "crypto";
 import { getStore } from "./db";
+import type { NextRequest } from "next/server";
 
 export async function getTeacherSecret(): Promise<string> {
   const store = getStore();
@@ -15,24 +17,41 @@ export async function getTeacherSecret(): Promise<string> {
   return secret;
 }
 
-export async function signTeacherToken(): Promise<string> {
+/** 通用 HMAC 签名：payload 中自动注入 exp。 */
+export async function signToken(
+  payload: Record<string, unknown>,
+  expSec = 24 * 3600,
+): Promise<string> {
   const secret = await getTeacherSecret();
-  const payload = Buffer.from(
-    JSON.stringify({ role: "teacher", exp: Date.now() + 24 * 3600 * 1000 }),
-  ).toString("base64url");
-  const sig = crypto
-    .createHmac("sha256", secret)
-    .update(payload)
-    .digest("base64url");
-  return `${payload}.${sig}`;
+  const body = JSON.stringify({ ...payload, exp: Date.now() + expSec * 1000 });
+  const p = Buffer.from(body).toString("base64url");
+  const sig = crypto.createHmac("sha256", secret).update(p).digest("base64url");
+  return `${p}.${sig}`;
 }
 
-export async function verifyTeacherToken(
+export async function signTeacherToken(teacherId: number): Promise<string> {
+  return signToken({ role: "teacher", tid: teacherId });
+}
+
+export async function signAdminToken(adminId: number): Promise<string> {
+  return signToken({ role: "admin", uid: adminId });
+}
+
+export type TokenPayload = {
+  role?: string;
+  tid?: number;
+  uid?: number;
+  exp?: number;
+};
+
+/** 校验 token 角色与有效期，成功返回 payload，否则 null。 */
+export async function verifyToken(
   token: string | null | undefined,
-): Promise<boolean> {
-  if (!token) return false;
+  role: "teacher" | "admin",
+): Promise<TokenPayload | null> {
+  if (!token) return null;
   const parts = token.split(".");
-  if (parts.length !== 2) return false;
+  if (parts.length !== 2) return null;
   const [payload, sig] = parts;
   const expect = crypto
     .createHmac("sha256", await getTeacherSecret())
@@ -44,13 +63,62 @@ export async function verifyTeacherToken(
   } catch {
     eq = false;
   }
-  if (!eq) return false;
+  if (!eq) return null;
   try {
     const data = JSON.parse(
       Buffer.from(payload, "base64url").toString("utf8"),
-    ) as { exp?: number };
-    return !!data.exp && data.exp > Date.now();
+    ) as TokenPayload;
+    if (data.role !== role) return null;
+    if (!data.exp || data.exp <= Date.now()) return null;
+    return data;
   } catch {
-    return false;
+    return null;
   }
+}
+
+/** 从请求提取角色 token（兼容 query token / authorization / x-teacher-token）。 */
+export function extractToken(request: NextRequest | Request): string {
+  const headers = (request as NextRequest).headers;
+  const query = (request as NextRequest).nextUrl?.searchParams;
+  return (
+    (query?.get("token") as string) ||
+    headers.get("authorization")?.replace(/^Bearer\s+/i, "") ||
+    headers.get("x-teacher-token") ||
+    headers.get("x-admin-token") ||
+    ""
+  );
+}
+
+export type TeacherAuth = { id: number; username: string; name: string };
+
+/** 校验教师 token 且教师存在且启用，返回教师信息或 null。 */
+export async function authTeacher(
+  request: NextRequest | Request,
+): Promise<TeacherAuth | null> {
+  const payload = await verifyToken(extractToken(request), "teacher");
+  if (!payload?.tid) return null;
+  const teacher = await getStore().getTeacher(payload.tid);
+  if (!teacher) return null;
+  if (teacher.active === false) return null;
+  return { id: Number(teacher.id), username: String(teacher.username), name: String(teacher.name) };
+}
+
+export type AdminAuth = { id: number; username: string };
+
+/** 校验管理员 token，返回管理员信息或 null。 */
+export async function authAdmin(
+  request: NextRequest | Request,
+): Promise<AdminAuth | null> {
+  const payload = await verifyToken(extractToken(request), "admin");
+  if (!payload?.uid) return null;
+  const admin = await getStore().getAdminById(payload.uid);
+  if (!admin) return null;
+  return { id: Number(admin.id), username: String(admin.username) };
+}
+
+/** 兼容旧接口：仅返回是否通过教师校验。 */
+export async function requireTeacher(
+  request: NextRequest,
+): Promise<boolean> {
+  return !!(await authTeacher(request));
 }

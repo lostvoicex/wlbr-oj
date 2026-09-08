@@ -3,10 +3,11 @@ import { getStore } from "@/lib/db";
 import { requireTeacher } from "../classes/route";
 
 export async function GET(request: NextRequest) {
-  if (!(await requireTeacher(request)))
+  const au = await requireTeacher(request);
+  if (!au)
     return NextResponse.json({ ok: false, error: "未授权" }, { status: 401 });
   const store = getStore();
-  const all = await store.listQuestions();
+  const all = await store.listQuestions({}, au.id);
   const questions = all.map((q) => {
     const acc = q.submit_count
       ? Math.round((q.correct_count / q.submit_count) * 100)
