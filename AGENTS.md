@@ -7,7 +7,7 @@
 
 ## 技术栈
 - Next.js 16 (App Router) / React 19 / TypeScript 5 / Tailwind CSS 4 / shadcn-ui 风格。
-- 数据库：SQLite（`better-sqlite3`），单文件 `data/oj.db`（已 gitignore）；集中封装在 `src/lib/db.ts`（单例 `getStore`）。
+- 数据库：**PostgreSQL**（平台托管 Supabase Postgres，`node-postgres` 异步连接池）。连接信息（`PGDATABASE_URL` / `PG*` 或 `COZE_SUPABASE_*`）通过 `coze_workload_identity` 注入，见 `src/lib/db.ts`（单例 `getStore`）。运行时幂等建表（`CREATE TABLE IF NOT EXISTS`）+ 首次 getStore 播种。连接强制 `ssl:{rejectUnauthorized:false}`、`keepAlive:true`、`connectionTimeoutMillis:8000`。
 - 判题沙箱：`src/lib/judge.ts`，子进程 + g++/python3，超时/资源限制，预留 Docker 判题机替换接口。
 - LLM：`src/lib/llm.ts` 统一封装。优先读环境变量 `LLM_BASE_URL/LLM_API_KEY/LLM_MODEL` 走 OpenAI 兼容接口；未配置时回退平台 SDK（SDK 需从请求头转发鉴权，见 `src/lib/forward.ts`）。`isLLMConfigured()` 判读可用性。
 
@@ -23,7 +23,8 @@ src/app/           # 路由与页面（app router）
   api/             # 全部后端接口
 src/components/    # markdown / code-editor / ai-tutor
 src/hooks/         # use-student（学生会话）
-src/data/          # SQLite 数据文件（gitignore）
+src/lib/client.ts  # 前端统一 API 封装（try/catch、ok、content-type、非 JSON 安全）
+src/components/error-boundary.tsx  # 全局错误边界 + FetchError 重试块
 ```
 
 ## 构建 / 测试 / 运行命令
@@ -40,7 +41,13 @@ src/data/          # SQLite 数据文件（gitignore）
 - `settings`(teacher_password_hash, teacher_secret)
 
 ## 生成初始数据
-`getStore()` 首次调用时 seed：老师密码 `teacher123`；演示班「启蒙一班 · 演示班」(4 名学生，密码 `123456`)；4 道样例题（单选/判断/编程·Python/编程·C++）。初始化时调用一次 `curl .../api/classes` 即可触发。
+`getStore()` 首次调用时 seed：老师密码（环境变量 `TEACHER_PASSWORD`，缺省 `oj2026`；登录页小字标注「初始密码：oj2026（登录后请修改）」）；演示班「启蒙一班 · 演示班」(4 名学生：小阳/小宇/小涵/小艺，密码 `123456`)；4 道样例题（单选/判断/编程·Python/编程·C++）。初始化时调用一次 `curl .../api/classes` 即可触发。
+
+## 数据表（public schema）
+`classes` / `students` / `questions` / `submissions` / `stats` / `tutor_states` / `settings`（含 `teacher_password_hash`、`teacher_secret`）。
+
+## 前端容错约定（P0-2）
+所有接口请求统一走 `src/lib/client.ts` 的 `api()`（包裹 try/catch、校验 `r.ok` 与 content-type、非 JSON 安全、`ApiError` 友好文案）；`layout.tsx` 已包全局 `ErrorBoundary`，页面区分「加载失败（FetchError + 重试）」与「空数据」两种状态，接口 500 不得表述为“没有数据”。
 
 ## 判题结果状态
 `AC / WA / TLE / RE / CE`，其中 CE 附带编译器原始输出；逐字节比对（统一末尾换行）。编程题通过 `/api/question/program` 提交。

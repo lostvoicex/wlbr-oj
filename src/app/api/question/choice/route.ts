@@ -8,7 +8,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: false, error: "参数不完整" });
   }
   const store = getStore();
-  const q = store.getQuestion(Number(questionId));
+  const q = await store.getQuestion(Number(questionId));
   if (!q) return NextResponse.json({ ok: false, error: "题目不存在" });
   if (q.type !== "choice" && q.type !== "judge") {
     return NextResponse.json({ ok: false, error: "题型不支持" });
@@ -19,7 +19,7 @@ export async function POST(request: NextRequest) {
   const isCorrect = given === expected;
 
   const result = isCorrect ? "correct" : "wrong";
-  store.addRecord({
+  await store.addRecord({
     student_id: Number(studentId),
     question_id: Number(questionId),
     type: q.type,
@@ -27,7 +27,7 @@ export async function POST(request: NextRequest) {
     result,
     is_correct: isCorrect ? 1 : 0,
   });
-  store.bumpQuestion(Number(questionId), isCorrect);
+  await store.bumpQuestion(Number(questionId), isCorrect);
 
   return NextResponse.json({
     ok: true,

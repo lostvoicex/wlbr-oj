@@ -3,6 +3,8 @@
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { saveStudent, loadStudent } from "@/lib/session";
+import { api } from "@/lib/client";
+import { FetchError } from "@/components/error-boundary";
 
 interface ClassInfo {
   id: number;
@@ -18,19 +20,30 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [classError, setClassError] = useState("");
+  const [retryTick, setRetryTick] = useState(0);
 
   useEffect(() => {
     if (loadStudent()) {
       router.replace("/student");
       return;
     }
-    fetch("/api/classes")
-      .then((r) => r.json())
-      .then((d) => {
+    let cancelled = false;
+    (async () => {
+      setClassError("");
+      try {
+        const d = await api<{ classes: ClassInfo[] }>("/api/classes");
+        if (cancelled) return;
         setClasses(d.classes || []);
         if (d.classes?.length) setClassId(d.classes[0].id);
-      });
-  }, [router]);
+      } catch (e: any) {
+        if (!cancelled) setClassError(e?.message || "加载失败，请重试");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [router, retryTick]);
 
   const cur = classes.find((c) => c.id === classId) || null;
 
@@ -42,12 +55,15 @@ export default function LoginPage() {
     }
     setLoading(true);
     try {
-      const r = await fetch("/api/auth/student-login", {
+      const d = await api<{
+        ok: boolean;
+        error?: string;
+        student?: any;
+      }>("/api/auth/student-login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ studentId, password }),
       });
-      const d = await r.json();
       if (d.ok) {
         saveStudent({
           id: d.student.id,
@@ -59,6 +75,8 @@ export default function LoginPage() {
       } else {
         setError(d.error || "登录失败");
       }
+    } catch (e: any) {
+      setError(e?.message || "网络开小差啦，再试一次");
     } finally {
       setLoading(false);
     }
@@ -97,11 +115,13 @@ export default function LoginPage() {
               {c.name}
             </button>
           ))}
-          {classes.length === 0 && (
+          {classError ? (
+            <FetchError message={classError} onRetry={() => setRetryTick((t) => t + 1)} />
+          ) : classes.length === 0 && !loading ? (
             <p className="text-sm text-slate-400">
               还没有班级，请联系老师添加～
             </p>
-          )}
+          ) : null}
         </div>
 
         <label className="mb-2 block text-sm font-bold text-slate-600">

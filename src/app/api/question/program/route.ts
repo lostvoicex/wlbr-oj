@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getStore } from "@/lib/db";
+import { getStore, type TestCase } from "@/lib/db";
 import { judgeProgram } from "@/lib/judge";
 
 export async function POST(request: NextRequest) {
@@ -8,7 +8,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: false, error: "参数不完整" });
   }
   const store = getStore();
-  const q = store.getQuestion(Number(questionId));
+  const q = await store.getQuestion(Number(questionId));
   if (!q) return NextResponse.json({ ok: false, error: "题目不存在" });
   if (q.type !== "program") {
     return NextResponse.json({ ok: false, error: "不是编程题" });
@@ -18,13 +18,13 @@ export async function POST(request: NextRequest) {
   const out = await judgeProgram({
     language: lang,
     code,
-    testCases: q.test_cases,
+    testCases: (q.test_cases ?? []) as TestCase[],
     timeLimitMs: q.time_limit_ms,
     memoryLimitMb: q.memory_limit_mb,
   });
 
   const isCorrect = out.status === "AC";
-  store.addRecord({
+  await store.addRecord({
     student_id: Number(studentId),
     question_id: Number(questionId),
     type: "program",
@@ -32,7 +32,7 @@ export async function POST(request: NextRequest) {
     result: out.status,
     is_correct: isCorrect ? 1 : 0,
   });
-  store.bumpQuestion(Number(questionId), isCorrect);
+  await store.bumpQuestion(Number(questionId), isCorrect);
 
   return NextResponse.json({
     ok: true,

@@ -1,502 +1,118 @@
-import Database from "better-sqlite3";
-import fs from "fs";
-import path from "path";
+import { Pool } from "pg";
+import { execFileSync } from "child_process";
+import crypto from "crypto";
 
-/**
- * SQLite 数据访问层（服务端专用，禁止在客户端引入）。
- * 统一为 OJ 系统提供持久化，判题 / 出题 / 助教三个服务模块均通过本层读写数据。
- */
-export type QuestionType = "choice" | "judge" | "program";
-export type Language = "cpp" | "python" | "both";
+/* ========================================================================== *
+ *  数据层说明
+ *  本模块已从 SQLite 迁移到平台托管 Postgres（Supabase）。
+ *  连接信息由平台注入：优先读 PGDATABASE_URL / PG* 环境变量；
+ *  若运行容器未注入，则通过 workload identity (coze_workload_identity) 拉取项目环境变量。
+ *  表结构在首次 getStore() 时幂等初始化(migrate)并写入种子数据(seed)，
+ *  因此 dev 预览与生产两套环境都能自动建表。
+ * ========================================================================== */
 
-export interface Question {
-  id: number;
-  type: QuestionType;
-  language: string;
-  knowledge_point: string;
-  difficulty: number;
-  title: string;
-  stem: string;
-  options: string[];
-  answer: string;
-  analysis: string;
-  reference_code: string;
-  test_cases: TestCase[];
-  time_limit_ms: number;
-  memory_limit_mb: number;
-  submit_count: number;
-  correct_count: number;
-  created_at: string;
+/* ------------------------- 环境 / 连接 ------------------------- */
+let _pgEnv: Record<string, string> | null = null;
+function resolveEnv(): Record<string, string> {
+  if (_pgEnv) return _pgEnv;
+  if (process.env.PGDATABASE_URL || process.env.PGHOST) {
+    _pgEnv = process.env as unknown as Record<string, string>;
+    return _pgEnv!;
+  }
+  try {
+    const script = [
+      "from coze_workload_identity import Client",
+      "c=Client()",
+      "for v in c.get_project_env_vars():",
+      "    print(v.key+'\\t'+v.value)",
+      "c.close()",
+    ].join("\n");
+    const out = execFileSync("python3", ["-c", script], {
+      encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
+    });
+    const env: Record<string, string> = {};
+    for (const line of out.split("\n")) {
+      const i = line.indexOf("\t");
+      if (i > 0) env[line.slice(0, i)] = line.slice(i + 1);
+    }
+    // 合并进 process.env，供后续统一使用
+    _pgEnv = env;
+  } catch {
+    _pgEnv = {};
+  }
+  return _pgEnv!;
 }
 
+function makePool(): Pool {
+  const env = resolveEnv();
+  const url = env.PGDATABASE_URL || "";
+  // 采用“组件式”连接配置并显式指定 ssl，绕开 pg-connection-string 对 sslmode
+  // 的 verify-full/require 歧义（该歧义会导致 handshake 静默 hang）。
+  const cfg: any = {
+    max: 3,
+    connectionTimeoutMillis: 8000,
+    idleTimeoutMillis: 60000,
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 10000,
+  };
+  if (url) {
+    let u: URL;
+    try {
+      u = new URL(url);
+    } catch {
+      u = new URL("postgres://localhost:5432/postgres");
+    }
+    cfg.host = u.hostname || "localhost";
+    cfg.port = Number(u.port || env.PGPORT || 5432);
+    cfg.database = decodeURIComponent(u.pathname.replace(/^\//, "")) || env.PGDATABASE || "postgres";
+    cfg.user = decodeURIComponent(u.username) || env.PGUSER || "postgres";
+    cfg.password = u.password ? decodeURIComponent(u.password) : env.PGPASSWORD;
+    cfg.ssl = { rejectUnauthorized: false };
+  } else {
+    cfg.host = env.PGHOST || "localhost";
+    cfg.port = Number(env.PGPORT || 5432);
+    cfg.user = env.PGUSER || "postgres";
+    cfg.password = env.PGPASSWORD;
+    cfg.database = env.PGDATABASE || "postgres";
+    cfg.ssl = { rejectUnauthorized: false };
+  }
+  const p = new Pool(cfg);
+  // 兜底：吞掉空闲连接上的异常，防止 unhandled rejection 拖垮进程
+  p.on("error", (err) => {
+    console.error("[db-pool] idle client error:", err?.message || err);
+  });
+  return p;
+}
+
+const pool = makePool();
+
+/* ------------------------- 密码哈希（scrypt） ------------------------- */
+export function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const hash = crypto.scryptSync(password, salt, 64).toString("hex");
+  return `scrypt$${salt}$${hash}`;
+}
+export function verifyPassword(password: string, stored: string): boolean {
+  try {
+    const [scheme, salt, hash] = stored.split("$");
+    if (scheme !== "scrypt" || !salt || !hash) return false;
+    const candidate = crypto.scryptSync(password, salt, 64).toString("hex");
+    return crypto.timingSafeEqual(
+      Buffer.from(candidate, "hex"),
+      Buffer.from(hash, "hex"),
+    );
+  } catch {
+    return false;
+  }
+}
+
+/* ------------------------- 类型 ------------------------- */
 export interface TestCase {
   input: string;
   output: string;
 }
-
-function resolveDbPath(): string {
-  return path.join(process.cwd(), "data", "oj.db");
-}
-
-function ensureDir(p: string) {
-  fs.mkdirSync(path.dirname(p), { recursive: true });
-}
-
-export class Store {
-  private db: Database.Database;
-
-  constructor(filePath = resolveDbPath()) {
-    ensureDir(filePath);
-    this.db = new Database(filePath);
-    this.db.pragma("journal_mode = WAL");
-    this.db.pragma("foreign_keys = ON");
-    this.migrate();
-    this.seed();
-  }
-
-  raw() {
-    return this.db;
-  }
-
-  private migrate() {
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS classes(
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        name TEXT NOT NULL UNIQUE,
-        created_at TEXT DEFAULT (datetime('now','localtime'))
-      );
-      CREATE TABLE IF NOT EXISTS students(
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
-        name TEXT NOT NULL,
-        password TEXT NOT NULL,
-        created_at TEXT DEFAULT (datetime('now','localtime'))
-      );
-      CREATE INDEX IF NOT EXISTS idx_students_class ON students(class_id);
-      CREATE TABLE IF NOT EXISTS questions(
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        type TEXT NOT NULL,
-        language TEXT NOT NULL DEFAULT 'both',
-        knowledge_point TEXT DEFAULT '',
-        difficulty INTEGER NOT NULL CHECK(difficulty BETWEEN 1 AND 5),
-        title TEXT DEFAULT '',
-        stem TEXT NOT NULL,
-        options TEXT,
-        answer TEXT NOT NULL,
-        analysis TEXT DEFAULT '',
-        reference_code TEXT DEFAULT '',
-        test_cases TEXT,
-        time_limit_ms INTEGER DEFAULT 1000,
-        memory_limit_mb INTEGER DEFAULT 256,
-        submit_count INTEGER DEFAULT 0,
-        correct_count INTEGER DEFAULT 0,
-        status TEXT NOT NULL DEFAULT 'active',
-        created_at TEXT DEFAULT (datetime('now','localtime'))
-      );
-      CREATE INDEX IF NOT EXISTS idx_questions_type ON questions(type);
-      CREATE INDEX IF NOT EXISTS idx_questions_difficulty ON questions(difficulty);
-      CREATE TABLE IF NOT EXISTS records(
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
-        question_id INTEGER NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
-        type TEXT NOT NULL,
-        submitted TEXT DEFAULT '',
-        result TEXT NOT NULL,
-        is_correct INTEGER NOT NULL DEFAULT 0,
-        created_at TEXT DEFAULT (datetime('now','localtime'))
-      );
-      CREATE INDEX IF NOT EXISTS idx_records_student ON records(student_id);
-      CREATE INDEX IF NOT EXISTS idx_records_question ON records(question_id);
-      CREATE TABLE IF NOT EXISTS guidance(
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        student_id INTEGER NOT NULL,
-        question_id INTEGER NOT NULL,
-        level INTEGER NOT NULL DEFAULT 0,
-        stuck_rounds INTEGER NOT NULL DEFAULT 0,
-        history TEXT NOT NULL DEFAULT '[]',
-        updated_at TEXT DEFAULT (datetime('now','localtime')),
-        UNIQUE(student_id, question_id)
-      );
-      CREATE TABLE IF NOT EXISTS settings(
-        key TEXT PRIMARY KEY,
-        value TEXT
-      );
-    `);
-  }
-
-  private seed() {
-    const settingRows = this.db
-      .prepare("SELECT COUNT(*) AS c FROM settings")
-      .get() as { c: number };
-    if (settingRows.c === 0) {
-      this.setSetting(
-        "teacher_password_hash",
-        hashPassword(process.env.TEACHER_PASSWORD || "teacher123"),
-      );
-    }
-    const qc = this.db.prepare("SELECT COUNT(*) AS c FROM questions").get() as {
-      c: number;
-    };
-    if (qc.c === 0) {
-      // 预置少量示例题，保证页面初始有内容可体验
-      const samples = getSampleQuestions();
-      const ins = this.db.prepare(`INSERT INTO questions
-        (type,language,knowledge_point,difficulty,title,stem,options,answer,analysis,reference_code,test_cases,time_limit_ms,memory_limit_mb)
-        VALUES (@type,@language,@knowledge_point,@difficulty,@title,@stem,@options,@answer,@analysis,@reference_code,@test_cases,@time_limit_ms,@memory_limit_mb)`);
-      const tx = this.db.transaction(() => {
-        for (const s of samples) {
-          ins.run({
-            ...s,
-            options: s.options ? JSON.stringify(s.options) : null,
-            test_cases: s.test_cases
-              ? JSON.stringify(s.test_cases)
-              : null,
-          });
-        }
-      });
-      tx();
-    }
-    // 首次运行：建一个演示班级与若干学生（默认密码 123456），保证可立即体验
-    const cc = this.db.prepare("SELECT COUNT(*) AS c FROM classes").get() as {
-      c: number;
-    };
-    if (cc.c === 0) {
-      const info = this.createClass("启蒙一班 · 演示班");
-      const cid = Number(info.lastInsertRowid);
-      for (const nm of ["小阳", "小宇", "小涵", "小艺"]) {
-        this.addStudent(cid, nm, hashPassword("123456"));
-      }
-    }
-  }
-
-  // ---------- settings ----------
-  setSetting(key: string, value: string) {
-    this.db
-      .prepare(
-        "INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-      )
-      .run(key, value);
-  }
-  getSetting(key: string): string | null {
-    const row = this.db.prepare("SELECT value FROM settings WHERE key=?").get(
-      key,
-    ) as { value: string } | undefined;
-    return row ? row.value : null;
-  }
-
-  // ---------- classes ----------
-  listClasses() {
-    return this.db
-      .prepare("SELECT * FROM classes ORDER BY created_at ASC")
-      .all() as ClassRow[];
-  }
-  createClass(name: string) {
-    return this.db.prepare("INSERT INTO classes(name) VALUES(?)").run(name);
-  }
-  deleteClass(id: number) {
-    this.db
-      .prepare("DELETE FROM students WHERE class_id=?")
-      .run(id);
-    this.db.prepare("DELETE FROM classes WHERE id=?").run(id);
-  }
-
-  // ---------- students ----------
-  studentsByClass(classId: number) {
-    return this.db
-      .prepare(
-        "SELECT * FROM students WHERE class_id=? ORDER BY id ASC",
-      )
-      .all(classId) as StudentRow[];
-  }
-  getStudent(id: number): StudentRow | undefined {
-    return this.db.prepare("SELECT * FROM students WHERE id=?").get(id) as
-      | StudentRow
-      | undefined;
-  }
-  getStudentByName(classId: number, name: string) {
-    return this.db
-      .prepare("SELECT * FROM students WHERE class_id=? AND name=?")
-      .get(classId, name) as StudentRow | undefined;
-  }
-  addStudent(classId: number, name: string, password: string) {
-    return this.db
-      .prepare("INSERT INTO students(class_id,name,password) VALUES(?,?,?)")
-      .run(classId, name, password);
-  }
-  removeStudent(id: number) {
-    this.db.prepare("DELETE FROM guidance WHERE student_id=?").run(id);
-    this.db.prepare("DELETE FROM records WHERE student_id=?").run(id);
-    this.db.prepare("DELETE FROM students WHERE id=?").run(id);
-  }
-
-  // ---------- questions ----------
-  insertQuestion(q: Partial<Question> & { stem: string; answer: string }) {
-    return this.db
-      .prepare(`INSERT INTO questions
-        (type,language,knowledge_point,difficulty,title,stem,options,answer,analysis,reference_code,test_cases,time_limit_ms,memory_limit_mb)
-        VALUES (@type,@language,@knowledge_point,@difficulty,@title,@stem,@options,@answer,@analysis,@reference_code,@test_cases,@time_limit_ms,@memory_limit_mb)`)
-      .run({
-        type: q.type ?? "choice",
-        language: q.language ?? "both",
-        knowledge_point: q.knowledge_point ?? "",
-        difficulty: q.difficulty ?? 1,
-        title: q.title ?? "",
-        stem: q.stem,
-        options: q.options ? JSON.stringify(q.options) : null,
-        answer: q.answer,
-        analysis: q.analysis ?? "",
-        reference_code: q.reference_code ?? "",
-        test_cases: q.test_cases ? JSON.stringify(q.test_cases) : null,
-        time_limit_ms: q.time_limit_ms ?? 1000,
-        memory_limit_mb: q.memory_limit_mb ?? 256,
-      });
-  }
-  getQuestion(id: number) {
-    const row = this.db
-      .prepare("SELECT * FROM questions WHERE id=? AND status='active'")
-      .get(id) as RowObj | undefined;
-    return row ? this.rowToQuestion(row) : undefined;
-  }
-  listQuestions(filter?: {
-    type?: string;
-    difficulty?: number;
-    knowledge_point?: string;
-    language?: string;
-  }) {
-    const where: string[] = ["status='active'"];
-    const params: unknown[] = [];
-    if (filter?.type && filter.type !== "all") {
-      where.push("type=?");
-      params.push(filter.type);
-    }
-    if (filter?.difficulty) {
-      where.push("difficulty=?");
-      params.push(filter.difficulty);
-    }
-    if (filter?.knowledge_point && filter.knowledge_point !== "all") {
-      where.push("knowledge_point=?");
-      params.push(filter.knowledge_point);
-    }
-    if (filter?.language && filter.language !== "all") {
-      where.push("(language=? OR language='both')");
-      params.push(filter.language);
-    }
-    const rows = this.db
-      .prepare(
-        `SELECT * FROM questions WHERE ${where.join(
-          " AND ",
-        )} ORDER BY difficulty ASC, id ASC`,
-      )
-      .all(...params) as RowObj[];
-    return rows.map((r) => this.rowToQuestion(r));
-  }
-  deleteQuestion(id: number) {
-    this.db.prepare("UPDATE questions SET status='deleted' WHERE id=?").run(id);
-  }
-  bumpQuestion(id: number, correct: boolean) {
-    const q = this.getQuestion(id);
-    if (q) {
-      this.db
-        .prepare(
-          "UPDATE questions SET submit_count=submit_count+1, correct_count=correct_count+? WHERE id=?",
-        )
-        .run(correct ? 1 : 0, id);
-    }
-  }
-  statsQuestion(id: number) {
-    const s = this.db
-      .prepare("SELECT submit_count, correct_count FROM questions WHERE id=?")
-      .get(id) as { submit_count: number; correct_count: number } | undefined;
-    return { submit_count: s?.submit_count ?? 0, correct_count: s?.correct_count ?? 0 };
-  }
-
-  private rowToQuestion(r: RowObj): Question {
-    return {
-      id: r.id,
-      type: r.type as QuestionType,
-      language: r.language,
-      knowledge_point: r.knowledge_point ?? "",
-      difficulty: r.difficulty,
-      title: r.title ?? "",
-      stem: r.stem,
-      options: r.options ? (JSON.parse(r.options) as string[]) : [],
-      answer: r.answer,
-      analysis: r.analysis ?? "",
-      reference_code: r.reference_code ?? "",
-      test_cases: r.test_cases ? (JSON.parse(r.test_cases) as TestCase[]) : [],
-      time_limit_ms: r.time_limit_ms,
-      memory_limit_mb: r.memory_limit_mb,
-      submit_count: r.submit_count,
-      correct_count: r.correct_count,
-      created_at: r.created_at,
-    };
-  }
-
-  // ---------- records ----------
-  addRecord(rec: {
-    student_id: number;
-    question_id: number;
-    type: string;
-    submitted: string;
-    result: string;
-    is_correct: number;
-  }) {
-    return this.db
-      .prepare(
-        "INSERT INTO records(student_id,question_id,type,submitted,result,is_correct) VALUES(?,?,?,?,?,?)",
-      )
-      .run(
-        rec.student_id,
-        rec.question_id,
-        rec.type,
-        rec.submitted,
-        rec.result,
-        rec.is_correct,
-      );
-  }
-  recordsByStudent(studentId: number) {
-    return this.db
-      .prepare(
-        `SELECT r.*, q.title, q.type AS qtype, q.difficulty, q.knowledge_point
-         FROM records r LEFT JOIN questions q ON r.question_id=q.id
-         WHERE r.student_id=? ORDER BY r.id DESC LIMIT 200`,
-      )
-      .all(studentId) as Array<RecordRow & { title?: string; difficulty?: number; knowledge_point?: string }>;
-  }
-  studentStats(studentId: number) {
-    const total = this.db
-      .prepare("SELECT COUNT(*) AS c FROM records WHERE student_id=?")
-      .get(studentId) as { c: number };
-    const correct = this.db
-      .prepare("SELECT COUNT(*) AS c FROM records WHERE student_id=? AND is_correct=1")
-      .get(studentId) as { c: number };
-    const byType = this.db
-      .prepare(
-        "SELECT type, COUNT(*) AS cnt, SUM(is_correct) AS correct FROM records WHERE student_id=? GROUP BY type",
-      )
-      .all(studentId) as Array<{ type: string; cnt: number; correct: number }>;
-    const byDifficulty = this.db
-      .prepare(
-        `SELECT q.difficulty AS difficulty, COUNT(*) AS cnt, SUM(r.is_correct) AS correct
-         FROM records r LEFT JOIN questions q ON r.question_id=q.id
-         WHERE r.student_id=? GROUP BY q.difficulty`,
-      )
-      .all(studentId) as Array<{ difficulty: number; cnt: number; correct: number }>;
-    return { total: total.c, correct: correct.c, byType, byDifficulty };
-  }
-  hasSolved(studentId: number, questionId: number, correct = true) {
-    const row = this.db
-      .prepare(
-        "SELECT COUNT(*) AS c FROM records WHERE student_id=? AND question_id=? AND is_correct=?",
-      )
-      .get(studentId, questionId, correct ? 1 : 0) as { c: number };
-    return row.c > 0;
-  }
-  solvedQuestionIds(studentId: number) {
-    const rows = this.db
-      .prepare(
-        "SELECT DISTINCT question_id FROM records WHERE student_id=? AND is_correct=1",
-      )
-      .all(studentId) as Array<{ question_id: number }>;
-    return new Set(rows.map((r) => r.question_id));
-  }
-
-  // ---------- guidance ----------
-  getGuidance(studentId: number, questionId: number) {
-    const row = this.db
-      .prepare(
-        "SELECT * FROM guidance WHERE student_id=? AND question_id=?",
-      )
-      .get(studentId, questionId) as GuidedRow | undefined;
-    return row;
-  }
-  upsertGuidance(
-    studentId: number,
-    questionId: number,
-    level: number,
-    stuck: number,
-    history: { role: string; content: string }[],
-  ) {
-    this.db
-      .prepare(
-        `INSERT INTO guidance(student_id,question_id,level,stuck_rounds,history,updated_at)
-         VALUES(?,?,?,?,?,datetime('now','localtime'))
-         ON CONFLICT(student_id,question_id) DO UPDATE SET
-           level=excluded.level,
-           stuck_rounds=excluded.stuck_rounds,
-           history=excluded.history,
-           updated_at=datetime('now','localtime')`,
-      )
-      .run(studentId, questionId, level, stuck, JSON.stringify(history));
-  }
-
-  // ---------- teacher analytics ----------
-  classStats(classId: number) {
-    const students = this.studentsByClass(classId);
-    return students.map((s) => {
-      const stats = this.studentStats(s.id);
-      const wrong = this.db
-        .prepare(
-          `SELECT q.id, q.title, q.type, q.knowledge_point, COUNT(*) AS tries,
-                  (SELECT COUNT(*) FROM records r2 WHERE r2.student_id=? AND r2.question_id=q.id AND r2.is_correct=1) AS solved
-           FROM records r JOIN questions q ON r.question_id=q.id
-           WHERE r.student_id=? AND r.is_correct=0
-           GROUP BY q.id ORDER BY tries DESC LIMIT 3`,
-        )
-        .all(s.id, s.id) as Array<{
-        id: number;
-        title: string;
-        type: string;
-        knowledge_point: string;
-        tries: number;
-        solved: number;
-      }>;
-      // 卡题统计：多次求助（guidance level>=1 或 stuck_rounds>=1）或多次失败
-      const stuckQs = this.db
-        .prepare(
-          `SELECT q.id, q.title, q.type, g.level, g.stuck_rounds
-           FROM guidance g JOIN questions q ON g.question_id=q.id
-           WHERE g.student_id=? AND (g.stuck_rounds>=2 OR g.level>=3)
-           ORDER BY g.stuck_rounds DESC LIMIT 5`,
-        )
-        .all(s.id) as Array<{
-        id: number;
-        title: string;
-        type: string;
-        level: number;
-        stuck_rounds: number;
-      }>;
-      return {
-        studentId: s.id,
-        name: s.name,
-        totalProblem: stats.total,
-        correct: stats.correct,
-        accuracy: stats.total
-          ? Math.round((stats.correct / stats.total) * 100)
-          : 0,
-        byType: stats.byType,
-        byDifficulty: stats.byDifficulty,
-        wrongQuestions: wrong,
-        stuckQuestions: stuckQs,
-      };
-    });
-  }
-}
-
-// ---------- row types ----------
-interface ClassRow {
-  id: number;
-  name: string;
-  created_at: string;
-}
-interface StudentRow {
-  id: number;
-  class_id: number;
-  name: string;
-  password: string;
-  created_at: string;
-}
-interface RowObj {
+export interface Question {
   id: number;
   type: string;
   language: string;
@@ -504,60 +120,679 @@ interface RowObj {
   difficulty: number;
   title: string | null;
   stem: string;
-  options: string | null;
+  options: any[] | null;
   answer: string;
   analysis: string | null;
   reference_code: string | null;
-  test_cases: string | null;
+  test_cases: any[] | null;
   time_limit_ms: number;
   memory_limit_mb: number;
   submit_count: number;
   correct_count: number;
+  status: string;
   created_at: string;
 }
-interface RecordRow {
-  id: number;
-  student_id: number;
-  question_id: number;
+
+interface InsertQuestionInput {
   type: string;
-  submitted: string;
-  result: string;
-  is_correct: number;
-  created_at: string;
-}
-interface GuidedRow {
-  id: number;
-  student_id: number;
-  question_id: number;
-  level: number;
-  stuck_rounds: number;
-  history: string;
-}
-
-// ---------- password (scrypt) ----------
-import crypto from "crypto";
-
-export function hashPassword(pw: string): string {
-  const salt = crypto.randomBytes(16).toString("hex");
-  const hash = crypto.scryptSync(pw, salt, 32).toString("hex");
-  return `${salt}:${hash}`;
-}
-export function verifyPassword(pw: string, stored: string): boolean {
-  const [salt, hash] = stored.split(":");
-  if (!salt || !hash) return false;
-  const test = crypto.scryptSync(pw, salt, 32).toString("hex");
-  return crypto.timingSafeEqual(Buffer.from(hash), Buffer.from(test));
+  language?: string;
+  knowledge_point?: string;
+  difficulty: number;
+  title?: string;
+  stem: string;
+  options?: any;
+  answer: string;
+  analysis?: string;
+  reference_code?: string;
+  test_cases?: any;
+  time_limit_ms?: number;
+  memory_limit_mb?: number;
 }
 
-// ---------- singleton ----------
-let _store: Store | null = null;
-export function getStore(): Store {
-  if (!_store) _store = new Store();
-  return _store;
+/* ------------------------- 工具 ------------------------- */
+function jparse<T = any>(x: unknown): T | null {
+  if (x == null) return null;
+  if (typeof x === "object") return x as T;
+  try {
+    return JSON.parse(String(x)) as T;
+  } catch {
+    return null;
+  }
+}
+function num(x: unknown): number {
+  const n = Number(x);
+  return Number.isFinite(n) ? n : 0;
+}
+function str(x: unknown): string {
+  if (x == null) return "";
+  return String(x);
+}
+function fmtDate(d: unknown): string {
+  if (d instanceof Date) {
+    const p = (n: number) => String(n).padStart(2, "0");
+    return `${p(d.getUTCFullYear())}-${p(d.getUTCMonth() + 1)}-${p(
+      d.getUTCDate(),
+    )} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}`;
+  }
+  return d ? String(d) : "";
 }
 
-// ---------- sample questions for first-run demo ----------
-function getSampleQuestions(): Array<Record<string, unknown>> {
+/* ------------------------- Store ------------------------- */
+class Store {
+  private pool: Pool = pool;
+  private ready: Promise<void> | null = null;
+  private bootstrapping = false;
+
+  private ensure(): Promise<void> {
+    if (this.bootstrapping) return Promise.resolve();
+    if (!this.ready) this.ready = this.init();
+    return this.ready;
+  }
+
+  private async init(): Promise<void> {
+    this.bootstrapping = true;
+    try {
+      await this.migrate();
+      await this.seed();
+    } finally {
+      this.bootstrapping = false;
+    }
+  }
+
+  private async migrate(): Promise<void> {
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS classes(
+        id SERIAL PRIMARY KEY,
+        name TEXT NOT NULL UNIQUE,
+        created_at TIMESTAMPTZ DEFAULT now()
+      );
+      CREATE TABLE IF NOT EXISTS students(
+        id SERIAL PRIMARY KEY,
+        class_id INT NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        password TEXT NOT NULL,
+        created_at TIMESTAMPTZ DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS idx_students_class ON students(class_id);
+      CREATE TABLE IF NOT EXISTS questions(
+        id SERIAL PRIMARY KEY,
+        type TEXT NOT NULL,
+        language TEXT NOT NULL DEFAULT 'both',
+        knowledge_point TEXT DEFAULT '',
+        difficulty INT NOT NULL CHECK(difficulty BETWEEN 1 AND 5),
+        title TEXT DEFAULT '',
+        stem TEXT NOT NULL,
+        options JSONB,
+        answer TEXT NOT NULL,
+        analysis TEXT DEFAULT '',
+        reference_code TEXT DEFAULT '',
+        test_cases JSONB,
+        time_limit_ms INT DEFAULT 1000,
+        memory_limit_mb INT DEFAULT 256,
+        submit_count INT DEFAULT 0,
+        correct_count INT DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'active',
+        created_at TIMESTAMPTZ DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS idx_questions_type ON questions(type);
+      CREATE INDEX IF NOT EXISTS idx_questions_difficulty ON questions(difficulty);
+      CREATE TABLE IF NOT EXISTS submissions(
+        id SERIAL PRIMARY KEY,
+        student_id INT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+        question_id INT NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+        type TEXT NOT NULL,
+        submitted TEXT DEFAULT '',
+        result TEXT NOT NULL,
+        is_correct INT NOT NULL DEFAULT 0,
+        created_at TIMESTAMPTZ DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS idx_submissions_student ON submissions(student_id);
+      CREATE INDEX IF NOT EXISTS idx_submissions_question ON submissions(question_id);
+      CREATE TABLE IF NOT EXISTS stats(
+        student_id INT PRIMARY KEY REFERENCES students(id) ON DELETE CASCADE,
+        total_submissions INT DEFAULT 0,
+        correct_count INT DEFAULT 0,
+        updated_at TIMESTAMPTZ DEFAULT now()
+      );
+      CREATE TABLE IF NOT EXISTS tutor_states(
+        id SERIAL PRIMARY KEY,
+        student_id INT NOT NULL,
+        question_id INT NOT NULL,
+        level INT NOT NULL DEFAULT 0,
+        stuck_rounds INT NOT NULL DEFAULT 0,
+        history TEXT NOT NULL DEFAULT '[]',
+        updated_at TIMESTAMPTZ DEFAULT now(),
+        UNIQUE(student_id, question_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_tutor_states_student ON tutor_states(student_id);
+      CREATE TABLE IF NOT EXISTS settings(
+        key TEXT PRIMARY KEY,
+        value TEXT
+      );
+    `);
+  }
+
+  private async seed(): Promise<void> {
+    const teacherPassword = process.env.TEACHER_PASSWORD || "oj2026";
+    const s = await this.pool.query(
+      `SELECT COUNT(*)::int AS c FROM settings`,
+    );
+    if (!s.rows[0].c) {
+      await this.setSetting("teacher_password_hash", hashPassword(teacherPassword));
+    }
+    const q = await this.pool.query(
+      `SELECT COUNT(*)::int AS c FROM questions`,
+    );
+    if (!q.rows[0].c) {
+      for (const sample of getSampleQuestions()) {
+        await this.pool.query(
+          `INSERT INTO questions(type,language,knowledge_point,difficulty,title,stem,options,answer,analysis,reference_code,test_cases,time_limit_ms,memory_limit_mb)
+           VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+          [
+            sample.type,
+            sample.language ?? "both",
+            sample.knowledge_point ?? "",
+            sample.difficulty,
+            sample.title ?? "",
+            sample.stem,
+            sample.options ? JSON.stringify(sample.options) : null,
+            sample.answer,
+            sample.analysis ?? "",
+            sample.reference_code ?? "",
+            sample.test_cases ? JSON.stringify(sample.test_cases) : null,
+            sample.time_limit_ms ?? 1000,
+            sample.memory_limit_mb ?? 256,
+          ],
+        );
+      }
+    }
+    const c = await this.pool.query(`SELECT COUNT(*)::int AS c FROM classes`);
+    if (!c.rows[0].c) {
+      const cid = await this.createClass("启蒙一班 · 演示班");
+      for (const nm of ["小阳", "小宇", "小涵", "小艺"]) {
+        await this.addStudent(cid, nm, hashPassword("123456"));
+      }
+    }
+  }
+
+  /* ---------- 设置 ---------- */
+  async setSetting(key: string, value: string): Promise<void> {
+    await this.ensure();
+    await this.pool.query(
+      `INSERT INTO settings(key,value) VALUES($1,$2)
+       ON CONFLICT(key) DO UPDATE SET value=excluded.value`,
+      [key, value],
+    );
+  }
+
+  async getSetting(key: string): Promise<string | null> {
+    await this.ensure();
+    const r = await this.pool.query(
+      `SELECT value FROM settings WHERE key=$1`,
+      [key],
+    );
+    return r.rows[0] ? str(r.rows[0].value) : null;
+  }
+
+  /* ---------- 班级 / 学生 ---------- */
+  async listClasses(): Promise<any[]> {
+    await this.ensure();
+    const r = await this.pool.query(
+      `SELECT id, name FROM classes ORDER BY id ASC`,
+    );
+    return r.rows.map((row) => ({ id: num(row.id), name: str(row.name) }));
+  }
+
+  async createClass(name: string): Promise<number> {
+    await this.ensure();
+    const r = await this.pool.query(
+      `INSERT INTO classes(name) VALUES($1) RETURNING id`,
+      [name],
+    );
+    return num(r.rows[0].id);
+  }
+
+  async deleteClass(id: number): Promise<void> {
+    await this.ensure();
+    await this.pool.query(`DELETE FROM submissions WHERE student_id IN
+      (SELECT id FROM students WHERE class_id=$1)`, [id]);
+    await this.pool.query(`DELETE FROM stats WHERE student_id IN
+      (SELECT id FROM students WHERE class_id=$1)`, [id]);
+    await this.pool.query(`DELETE FROM tutor_states WHERE student_id IN
+      (SELECT id FROM students WHERE class_id=$1)`, [id]);
+    await this.pool.query(`DELETE FROM students WHERE class_id=$1`, [id]);
+    await this.pool.query(`DELETE FROM classes WHERE id=$1`, [id]);
+  }
+
+  async getClassName(classId: number): Promise<string | null> {
+    await this.ensure();
+    const r = await this.pool.query(
+      `SELECT name FROM classes WHERE id=$1`,
+      [classId],
+    );
+    return r.rows[0] ? str(r.rows[0].name) : null;
+  }
+
+  async studentsByClass(classId: number): Promise<any[]> {
+    await this.ensure();
+    const r = await this.pool.query(
+      `SELECT id, name FROM students WHERE class_id=$1 ORDER BY id ASC`,
+      [classId],
+    );
+    return r.rows.map((row) => ({ id: num(row.id), name: str(row.name) }));
+  }
+
+  async getStudent(id: number): Promise<any | null> {
+    await this.ensure();
+    const r = await this.pool.query(
+      `SELECT * FROM students WHERE id=$1`,
+      [id],
+    );
+    return r.rows[0] ?? null;
+  }
+
+  async getStudentByName(classId: number, name: string): Promise<any | null> {
+    await this.ensure();
+    const r = await this.pool.query(
+      `SELECT * FROM students WHERE class_id=$1 AND name=$2`,
+      [classId, name],
+    );
+    return r.rows[0] ?? null;
+  }
+
+  async addStudent(
+    classId: number,
+    name: string,
+    hashedPassword: string,
+  ): Promise<number> {
+    await this.ensure();
+    const r = await this.pool.query(
+      `INSERT INTO students(class_id,name,password) VALUES($1,$2,$3) RETURNING id`,
+      [classId, name, hashedPassword],
+    );
+    return num(r.rows[0].id);
+  }
+
+  async removeStudent(id: number): Promise<void> {
+    await this.ensure();
+    await this.pool.query(`DELETE FROM submissions WHERE student_id=$1`, [id]);
+    await this.pool.query(`DELETE FROM stats WHERE student_id=$1`, [id]);
+    await this.pool.query(`DELETE FROM tutor_states WHERE student_id=$1`, [id]);
+    await this.pool.query(`DELETE FROM students WHERE id=$1`, [id]);
+  }
+
+  /* ---------- 题目 ---------- */
+  async insertQuestion(q: InsertQuestionInput): Promise<{ id: number }> {
+    await this.ensure();
+    const r = await this.pool.query(
+      `INSERT INTO questions(type,language,knowledge_point,difficulty,title,stem,options,answer,analysis,reference_code,test_cases,time_limit_ms,memory_limit_mb)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
+      [
+        q.type,
+        q.language ?? "both",
+        q.knowledge_point ?? "",
+        q.difficulty,
+        q.title ?? "",
+        q.stem,
+        q.options != null ? JSON.stringify(q.options) : null,
+        q.answer,
+        q.analysis ?? "",
+        q.reference_code ?? "",
+        q.test_cases != null ? JSON.stringify(q.test_cases) : null,
+        q.time_limit_ms ?? 1000,
+        q.memory_limit_mb ?? 256,
+      ],
+    );
+    return { id: num(r.rows[0].id) };
+  }
+
+  private rowToQuestion(row: any): Question {
+    return {
+      id: num(row.id),
+      type: str(row.type),
+      language: str(row.language),
+      knowledge_point: str(row.knowledge_point) || null,
+      difficulty: num(row.difficulty),
+      title: str(row.title) || null,
+      stem: str(row.stem),
+      options: jparse(row.options),
+      answer: str(row.answer),
+      analysis: str(row.analysis) || null,
+      reference_code: str(row.reference_code) || null,
+      test_cases: jparse(row.test_cases),
+      time_limit_ms: num(row.time_limit_ms),
+      memory_limit_mb: num(row.memory_limit_mb),
+      submit_count: num(row.submit_count),
+      correct_count: num(row.correct_count),
+      status: str(row.status),
+      created_at: fmtDate(row.created_at),
+    };
+  }
+
+  async getQuestion(id: number): Promise<Question | undefined> {
+    await this.ensure();
+    const r = await this.pool.query(
+      `SELECT * FROM questions WHERE id=$1 AND status='active'`,
+      [id],
+    );
+    return r.rows[0] ? this.rowToQuestion(r.rows[0]) : undefined;
+  }
+
+  async listQuestions(filter: {
+    type?: string;
+    difficulty?: number;
+    knowledge_point?: string;
+    language?: string;
+  } = {}): Promise<Question[]> {
+    await this.ensure();
+    const conds: string[] = [`status='active'`];
+    const params: any[] = [];
+    if (filter.type && filter.type !== "all") {
+      params.push(filter.type);
+      conds.push(`type=$${params.length}`);
+    }
+    if (filter.difficulty) {
+      params.push(filter.difficulty);
+      conds.push(`difficulty=$${params.length}`);
+    }
+    if (filter.knowledge_point && filter.knowledge_point !== "all") {
+      params.push(filter.knowledge_point);
+      conds.push(`knowledge_point=$${params.length}`);
+    }
+    if (filter.language && filter.language !== "all") {
+      if (filter.language === "cpp" || filter.language === "python") {
+        params.push(filter.language);
+        conds.push(
+          `(language=${
+            params.length
+          } OR language='both')`,
+        );
+      }
+    }
+    const r = await this.pool.query(
+      `SELECT * FROM questions WHERE ${conds.join(" AND ")} ORDER BY difficulty ASC, id ASC`,
+      params,
+    );
+    return r.rows.map((row) => this.rowToQuestion(row));
+  }
+
+  async deleteQuestion(id: number): Promise<void> {
+    await this.ensure();
+    await this.pool.query(
+      `UPDATE questions SET status='deleted' WHERE id=$1`,
+      [id],
+    );
+  }
+
+  async statsQuestion(id: number): Promise<{
+    submit_count: number;
+    correct_count: number;
+  }> {
+    await this.ensure();
+    const r = await this.pool.query(
+      `SELECT submit_count, correct_count FROM questions WHERE id=$1`,
+      [id],
+    );
+    return r.rows[0]
+      ? {
+          submit_count: num(r.rows[0].submit_count),
+          correct_count: num(r.rows[0].correct_count),
+        }
+      : { submit_count: 0, correct_count: 0 };
+  }
+
+  async bumpQuestion(id: number, isCorrect: boolean): Promise<void> {
+    await this.ensure();
+    const q = await this.getQuestion(id);
+    if (!q) return;
+    await this.pool.query(
+      `UPDATE questions SET submit_count=submit_count+1,
+        correct_count=correct_count+$1 WHERE id=$2`,
+      [isCorrect ? 1 : 0, id],
+    );
+  }
+
+  /* ---------- 提交记录 / 数据统计 ---------- */
+  async addRecord(rec: {
+    student_id: number;
+    question_id: number;
+    type: string;
+    submitted: string;
+    result: string;
+    is_correct: number | boolean;
+  }): Promise<void> {
+    await this.ensure();
+    await this.pool.query(
+      `INSERT INTO submissions(student_id,question_id,type,submitted,result,is_correct)
+       VALUES($1,$2,$3,$4,$5,$6)`,
+      [
+        rec.student_id,
+        rec.question_id,
+        rec.type,
+        rec.submitted ?? "",
+        rec.result,
+        rec.is_correct ? 1 : 0,
+      ],
+    );
+    await this.pool.query(
+      `INSERT INTO stats(student_id,total_submissions,correct_count,updated_at)
+       VALUES($1,1,$2,now())
+       ON CONFLICT(student_id) DO UPDATE SET
+         total_submissions=stats.total_submissions+1,
+         correct_count=stats.correct_count+$2,
+         updated_at=now()`,
+      [rec.student_id, rec.is_correct ? 1 : 0],
+    );
+  }
+
+  async recordsByStudent(studentId: number): Promise<any[]> {
+    await this.ensure();
+    const r = await this.pool.query(
+      `SELECT r.id, r.question_id, r.type AS rtype, r.result, r.is_correct, r.submitted,
+              q.title, q.difficulty, q.knowledge_point,
+              to_char(r.created_at, 'YYYY-MM-DD HH24:MI:SS') AS created_at
+       FROM submissions r LEFT JOIN questions q ON r.question_id=q.id
+       WHERE r.student_id=$1 ORDER BY r.id DESC`,
+      [studentId],
+    );
+    return r.rows.map((row) => ({
+      id: num(row.id),
+      question_id: num(row.question_id),
+      type: str(row.rtype),
+      result: str(row.result),
+      is_correct: num(row.is_correct),
+      submitted: str(row.submitted),
+      title: str(row.title),
+      difficulty: num(row.difficulty),
+      knowledge_point: str(row.knowledge_point) || null,
+      created_at: str(row.created_at),
+    }));
+  }
+
+  async solvedQuestionIds(studentId: number): Promise<Set<number>> {
+    await this.ensure();
+    const r = await this.pool.query(
+      `SELECT DISTINCT question_id FROM submissions
+       WHERE student_id=$1 AND is_correct=1`,
+      [studentId],
+    );
+    return new Set(r.rows.map((row) => num(row.question_id)));
+  }
+
+  async hasSolved(
+    studentId: number,
+    questionId: number,
+    correct: boolean,
+  ): Promise<boolean> {
+    await this.ensure();
+    const r = await this.pool.query(
+      `SELECT COUNT(*)::int AS c FROM submissions
+       WHERE student_id=$1 AND question_id=$2 AND is_correct=$3`,
+      [studentId, questionId, correct ? 1 : 0],
+    );
+    return r.rows[0].c > 0;
+  }
+
+  async studentStats(studentId: number): Promise<{
+    total: number;
+    correct: number;
+    done: number;
+    byType: Array<{ type: string; total: number; correct: number }>;
+    byDifficulty: Array<{ difficulty: number; total: number; correct: number }>;
+  }> {
+    await this.ensure();
+    const totalR = await this.pool.query(
+      `SELECT COUNT(*)::int AS c FROM submissions WHERE student_id=$1`,
+      [studentId],
+    );
+    const correctR = await this.pool.query(
+      `SELECT COUNT(*)::int AS c FROM submissions WHERE student_id=$1 AND is_correct=1`,
+      [studentId],
+    );
+    const doneR = await this.pool.query(
+      `SELECT COUNT(DISTINCT question_id)::int AS c FROM submissions
+       WHERE student_id=$1 AND is_correct=1`,
+      [studentId],
+    );
+    const byTypeR = await this.pool.query(
+      `SELECT type, COUNT(*)::int AS total, COALESCE(SUM(is_correct),0)::int AS correct
+       FROM submissions WHERE student_id=$1 GROUP BY type`,
+      [studentId],
+    );
+    const byDiffR = await this.pool.query(
+      `SELECT q.difficulty AS difficulty, COUNT(*)::int AS total,
+              COALESCE(SUM(r.is_correct),0)::int AS correct
+       FROM submissions r LEFT JOIN questions q ON r.question_id=q.id
+       WHERE r.student_id=$1 GROUP BY q.difficulty`,
+      [studentId],
+    );
+    return {
+      total: totalR.rows[0].c,
+      correct: correctR.rows[0].c,
+      done: doneR.rows[0].c,
+      byType: byTypeR.rows.map((row) => ({
+        type: str(row.type),
+        total: num(row.total),
+        correct: num(row.correct),
+      })),
+      byDifficulty: byDiffR.rows.map((row) => ({
+        difficulty: num(row.difficulty),
+        total: num(row.total),
+        correct: num(row.correct),
+      })),
+    };
+  }
+
+  async classStats(classId: number): Promise<any[]> {
+    await this.ensure();
+    const students = await this.studentsByClass(classId);
+    const out = [];
+    for (const s of students) {
+      const stats = await this.studentStats(s.id);
+      const wrongR = await this.pool.query(
+        `SELECT q.id, q.title, q.type, q.knowledge_point, COUNT(*)::int AS tries,
+                COALESCE((SELECT COUNT(*)::int FROM submissions r2
+                   WHERE r2.student_id=$1 AND r2.question_id=q.id AND r2.is_correct=1),0) AS solved
+         FROM submissions r JOIN questions q ON r.question_id=q.id
+         WHERE r.student_id=$1 AND r.is_correct=0
+         GROUP BY q.id ORDER BY tries DESC LIMIT 3`,
+        [s.id],
+      );
+      const stuckR = await this.pool.query(
+        `SELECT q.id, q.title, q.type, g.level, g.stuck_rounds
+         FROM tutor_states g JOIN questions q ON g.question_id=q.id
+         WHERE g.student_id=$1 AND (g.stuck_rounds>=2 OR g.level>=3)
+         ORDER BY g.stuck_rounds DESC LIMIT 5`,
+        [s.id],
+      );
+      out.push({
+        studentId: s.id,
+        name: s.name,
+        totalProblem: stats.total,
+        correct: stats.correct,
+        accuracy: stats.total ? Math.round((stats.correct / stats.total) * 100) : 0,
+        byType: stats.byType,
+        byDifficulty: stats.byDifficulty,
+        wrongQuestions: wrongR.rows.map((row) => ({
+          id: num(row.id),
+          title: str(row.title),
+          type: str(row.type),
+          knowledge_point: str(row.knowledge_point) || null,
+          tries: num(row.tries),
+          solved: num(row.solved),
+        })),
+        stuckQuestions: stuckR.rows.map((row) => ({
+          id: num(row.id),
+          title: str(row.title),
+          type: str(row.type),
+          level: num(row.level),
+          stuck_rounds: num(row.stuck_rounds),
+        })),
+      });
+    }
+    return out;
+  }
+
+  raw(): never {
+    throw new Error(
+      "raw sqlite API 已废弃：请改用异步方法（getStore().xxx() 并 await）。",
+    );
+  }
+
+  /* ---------- 助教状态 ---------- */
+  async getGuidance(
+    studentId: number,
+    questionId: number,
+  ): Promise<any | null> {
+    await this.ensure();
+    const r = await this.pool.query(
+      `SELECT level, stuck_rounds, history FROM tutor_states
+       WHERE student_id=$1 AND question_id=$2`,
+      [studentId, questionId],
+    );
+    if (!r.rows[0]) return null;
+    const row = r.rows[0];
+    return {
+      level: num(row.level),
+      stuck_rounds: num(row.stuck_rounds),
+      history: jparse(row.history) ?? [],
+    };
+  }
+
+  async upsertGuidance(
+    studentId: number,
+    questionId: number,
+    level: number,
+    stuckRounds: number,
+    history: any[],
+  ): Promise<void> {
+    await this.ensure();
+    await this.pool.query(
+      `INSERT INTO tutor_states(student_id,question_id,level,stuck_rounds,history,updated_at)
+       VALUES($1,$2,$3,$4,$5,now())
+       ON CONFLICT(student_id,question_id) DO UPDATE SET
+         level=excluded.level,
+         stuck_rounds=excluded.stuck_rounds,
+         history=excluded.history,
+         updated_at=now()`,
+      [
+        studentId,
+        questionId,
+        level,
+        stuckRounds,
+        JSON.stringify(history),
+      ],
+    );
+  }
+}
+
+/* ------------------------- 示例种子题目 ------------------------- */
+function getSampleQuestions(): Array<Partial<InsertQuestionInput> & {
+  stem: string;
+  answer: string;
+  difficulty: number;
+  type: string;
+}> {
   return [
     {
       type: "choice",
@@ -565,15 +800,11 @@ function getSampleQuestions(): Array<Record<string, unknown>> {
       knowledge_point: "输入输出与运算",
       difficulty: 1,
       title: "买糖果",
-      stem: "小明的编程机器人有 3 颗糖，妈妈又给了它 2 颗。请问机器人现在一共有几颗糖？",
-      options: ["A. 2", "B. 3", "C. 5", "D. 6"],
-      answer: "C",
+      stem: "**题目**：小明有 3 颗糖，老师又给了他 2 颗，小明现在一共有几颗糖？",
+      options: ["A: 5", "B: 3", "C: 6", "D: 1"],
+      answer: "A",
       analysis:
-        "把 3 和 2 加起来得到 5。B 是只数了原来的 3 颗、忘了加 2；D 是把乘法当成了加法（3×2=6）。",
-      reference_code: "",
-      test_cases: null,
-      time_limit_ms: 1000,
-      memory_limit_mb: 256,
+        "把 3 和 2 加起来得到 5。B 是只数了原来的 3 颗、忘了加 2；C 是把加法当成了乘法（3×2=6）；D 是混淆了加和减。",
     },
     {
       type: "judge",
@@ -581,15 +812,10 @@ function getSampleQuestions(): Array<Record<string, unknown>> {
       knowledge_point: "变量与赋值",
       difficulty: 1,
       title: "赋值判断",
-      stem: "在 C++ 里，`x = 5` 是把数字 5 存进变量 x，而不是在做相等比较。这句话对不对？",
-      options: null,
+      stem: "**判断**：下面说法对吗？\n\n`a = 5` 的作用是把数字 5 保存到名叫 a 的变量里。",
       answer: "true",
       analysis:
-        "`=` 是赋值号，作用是把右边的值存进左边的变量；要比较相等得用 `==`。",
-      reference_code: "",
-      test_cases: null,
-      time_limit_ms: 1000,
-      memory_limit_mb: 256,
+        "对的。等号在这里是赋值——把右边的值放进左边的变量盒子。要注意区分赋值(=`=`)和比较(`==`)。",
     },
     {
       type: "program",
@@ -597,16 +823,14 @@ function getSampleQuestions(): Array<Record<string, unknown>> {
       knowledge_point: "输入输出",
       difficulty: 1,
       title: "打招呼",
-      stem: "输入一个小朋友的名字，请输出 `你好，<名字>！`",
-      options: null,
+      stem:
+        "**题目**：输入一个小朋友的名字 `name`，请输出 `你好，<名字>！`\n\n**输入格式**\n一行：一个名字（比如 `小明`）\n\n**输出格式**\n一行：`你好，名字！`\n\n**样例**\n输入：\n```\n小明\n```\n输出：\n```\n你好，小明！\n```",
       answer: "",
       analysis: "练习 input 与 print 的配合。",
-      reference_code:
-        "name = input()\nprint('你好，' + name + '！')",
+      reference_code: "name = input()\nprint('你好，' + name + '！')",
       test_cases: [
         { input: "小明", output: "你好，小明！" },
         { input: "小红", output: "你好，小红！" },
-        { input: "Ani", output: "你好，Ani！" },
       ],
       time_limit_ms: 1000,
       memory_limit_mb: 256,
@@ -617,12 +841,12 @@ function getSampleQuestions(): Array<Record<string, unknown>> {
       knowledge_point: "循环",
       difficulty: 2,
       title: "累加求和",
-      stem: "输入一个整数 n（1≤n≤100），用循环计算并输出 1+2+...+n 的结果。",
-      options: null,
+      stem:
+        "**题目**：输入一个整数 `n`，输出 `1+2+...+n` 的和。\n\n**输入格式**\n一行一个整数 n（1≤n≤100）。\n\n**输出格式**\n一行一个整数，表示和。\n\n**样例**\n输入：\n```\n5\n```\n输出：\n```\n15\n```",
       answer: "",
-      analysis: "用单层 for 循环累加，注意累加器要初始化为 0。",
+      analysis: "练习单层循环累加。",
       reference_code:
-        "#include <iostream>\nusing namespace std;\nint main(){\n  int n; cin >> n;\n  int sum = 0;\n  for(int i=1;i<=n;i++) sum += i;\n  cout << sum << endl;\n  return 0;\n}",
+        "#include <iostream>\nusing namespace std;\nint main(){ int n; cin>>n; int s=0; for(int i=1;i<=n;i++) s+=i; cout<<s<<endl; return 0; }",
       test_cases: [
         { input: "5", output: "15" },
         { input: "1", output: "1" },
@@ -632,4 +856,11 @@ function getSampleQuestions(): Array<Record<string, unknown>> {
       memory_limit_mb: 256,
     },
   ];
+}
+
+/* ------------------------- 对外导出 ------------------------- */
+let _store: Store | null = null;
+export function getStore(): Store {
+  if (!_store) _store = new Store();
+  return _store;
 }

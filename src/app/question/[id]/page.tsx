@@ -7,6 +7,8 @@ import { DIFF_LABELS, LANG_LABELS } from "@/lib/constants";
 import { Markdown } from "@/components/markdown";
 import { CodeEditor } from "@/components/code-editor";
 import { AiTutor } from "@/components/ai-tutor";
+import { api } from "@/lib/client";
+import { FetchError } from "@/components/error-boundary";
 
 interface Q {
   id: number;
@@ -36,6 +38,8 @@ export default function AnswerPage() {
   const [chosen, setChosen] = useState<string | null>(null);
   const [correct, setCorrect] = useState<boolean | null>(null);
   const [celeb, setCeleb] = useState("");
+  const [loadErr, setLoadErr] = useState("");
+  const [retryTick, setRetryTick] = useState(0);
   const [code, setCode] = useState("");
   const [lang, setLang] = useState<"cpp" | "python">("cpp");
   const [judging, setJudging] = useState(false);
@@ -54,16 +58,36 @@ export default function AnswerPage() {
       router.replace("/");
       return;
     }
-    fetch(`/api/question?id=${id}&studentId=${loadStudent()!.id}`)
-      .then((r) => r.json())
-      .then((d) => {
-        if (d.ok) setQ(d.question);
+    let cancelled = false;
+    (async () => {
+      setLoadErr("");
+      try {
+        const d = await api<{ ok: boolean; question?: Q }>(
+          `/api/question?id=${id}&studentId=${loadStudent()!.id}`,
+        );
+        if (cancelled) return;
+        if (d.ok && d.question) setQ(d.question);
         else router.replace("/student");
-      });
-  }, [id, router]);
+      } catch (e: any) {
+        if (!cancelled) setLoadErr(e?.message || "加载失败，请重试");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [id, router, retryTick]);
 
   if (!student) return null;
-  if (!q) return <div className="min-h-screen bg-slate-50 py-20 text-center">加载中…</div>;
+  if (!q)
+    return (
+      <div className="min-h-screen bg-slate-50 py-20">
+        {loadErr ? (
+          <FetchError message={loadErr} onRetry={() => setRetryTick((t) => t + 1)} />
+        ) : (
+          <p className="text-center text-slate-400">加载中…</p>
+        )}
+      </div>
+    );
 
   const sid = student.id;
   const qid = q.id;
@@ -72,26 +96,35 @@ export default function AnswerPage() {
     ? `#include <iostream>\nusing namespace std;\n\nint main() {\n    // 在这里写你的代码\n    return 0;\n}`
     : `# -*- coding: utf-8 -*-\n# 在这里写你的代码\n`);
 
-  function submitChoice(answer: string) {
+  async function submitChoice(answer: string) {
     if (correct !== null) return;
-    fetch("/api/question/choice", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ studentId: sid, questionId: qid, answer }),
-    })
-      .then((r) => r.json())
-      .then((d) => {
-        setChosen(answer);
-        setCorrect(d.correct);
-        if (d.correct) setCeleb(CELEB[Math.floor(Math.random() * CELEB.length)]);
-        setJudge({
-          raw: d.correct ? "AC" : "WA",
-          correct: d.correct,
-          message: d.correct ? "答对了！" : "再想想哦～",
-          analysis: d.analysis,
-          showAnalysis: true,
-        });
+    try {
+      const d = await api<{
+        correct: boolean;
+        analysis?: string;
+      }>("/api/question/choice", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ studentId: sid, questionId: qid, answer }),
       });
+      setChosen(answer);
+      setCorrect(d.correct);
+      if (d.correct) setCeleb(CELEB[Math.floor(Math.random() * CELEB.length)]);
+      setJudge({
+        raw: d.correct ? "AC" : "WA",
+        correct: d.correct,
+        message: d.correct ? "答对了！" : "再想想哦～",
+        analysis: d.analysis,
+        showAnalysis: true,
+      });
+    } catch (e: any) {
+      setJudge({
+        raw: "RE",
+        correct: false,
+        message: e?.message || "网络开小差啦，请重试",
+        showAnalysis: false,
+      });
+    }
   }
 
   async function submitCode() {
@@ -99,7 +132,13 @@ export default function AnswerPage() {
     setJudging(true);
     setJudge(null);
     try {
-      const r = await fetch("/api/question/program", {
+      const d = await api<{
+        status: string;
+        correct: boolean;
+        message: string;
+        detail?: string;
+        timeUsedMs?: number;
+      }>("/api/question/program", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -109,7 +148,6 @@ export default function AnswerPage() {
           language: lang,
         }),
       });
-      const d = await r.json();
       setJudge({
         raw: d.status,
         correct: d.correct,
@@ -119,6 +157,13 @@ export default function AnswerPage() {
         showAnalysis: !d.correct,
       });
       if (d.correct) setCeleb(CELEB[Math.floor(Math.random() * CELEB.length)]);
+    } catch (e: any) {
+      setJudge({
+        raw: "RE",
+        correct: false,
+        message: e?.message || "网络开小差啦，请重试",
+        showAnalysis: false,
+      });
     } finally {
       setJudging(false);
     }

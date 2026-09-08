@@ -5,18 +5,18 @@
 import crypto from "crypto";
 import { getStore } from "./db";
 
-export function getTeacherSecret(): string {
+export async function getTeacherSecret(): Promise<string> {
   const store = getStore();
-  let secret = store.getSetting("teacher_secret");
+  let secret = await store.getSetting("teacher_secret");
   if (!secret) {
     secret = crypto.randomBytes(32).toString("hex");
-    store.setSetting("teacher_secret", secret);
+    await store.setSetting("teacher_secret", secret);
   }
   return secret;
 }
 
-export function signTeacherToken(): string {
-  const secret = getTeacherSecret();
+export async function signTeacherToken(): Promise<string> {
+  const secret = await getTeacherSecret();
   const payload = Buffer.from(
     JSON.stringify({ role: "teacher", exp: Date.now() + 24 * 3600 * 1000 }),
   ).toString("base64url");
@@ -27,13 +27,15 @@ export function signTeacherToken(): string {
   return `${payload}.${sig}`;
 }
 
-export function verifyTeacherToken(token: string | null | undefined): boolean {
+export async function verifyTeacherToken(
+  token: string | null | undefined,
+): Promise<boolean> {
   if (!token) return false;
   const parts = token.split(".");
   if (parts.length !== 2) return false;
   const [payload, sig] = parts;
   const expect = crypto
-    .createHmac("sha256", getTeacherSecret())
+    .createHmac("sha256", await getTeacherSecret())
     .update(payload)
     .digest("base64url");
   let eq = false;

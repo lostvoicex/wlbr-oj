@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
+import { api } from "@/lib/client";
 
 export default function TeacherLogin() {
   const router = useRouter();
@@ -13,17 +14,19 @@ export default function TeacherLogin() {
     setError("");
     setLoading(true);
     try {
-      const r = await fetch("/api/teacher/login", {
+      const r = await api<{ ok: boolean; token?: string }>("/api/teacher/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ password }),
-      }).then((d) => d.json());
-      if (r.ok) {
+      });
+      if (r.ok && r.token) {
         localStorage.setItem("oj_teacher", JSON.stringify({ token: r.token }));
         router.replace("/teacher");
       } else {
         setError("密码不对哦，请再试一次");
       }
+    } catch (e: any) {
+      setError(e?.message || "网络开小差啦，再试一次");
     } finally {
       setLoading(false);
     }
@@ -36,8 +39,11 @@ export default function TeacherLogin() {
         <h1 className="mb-1 text-center text-xl font-black text-slate-800">
           老师管理后台
         </h1>
-        <p className="mb-6 text-center text-sm text-slate-400">
+        <p className="mb-1 text-center text-sm text-slate-400">
           请输入管理密码
+        </p>
+        <p className="mb-6 text-center text-xs text-amber-500">
+          初始密码：oj2026（登录后请修改）
         </p>
         <input
           type="password"

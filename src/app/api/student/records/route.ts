@@ -2,10 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { getStore } from "@/lib/db";
 
 export async function GET(request: NextRequest) {
-  const studentId = Number(request.nextUrl.searchParams.get("studentId") || "0");
+  const studentId = Number(
+    request.nextUrl.searchParams.get("studentId") || "0"
+  );
   const store = getStore();
   if (!studentId) return NextResponse.json({ records: [] });
-  const rows = store.recordsByStudent(studentId);
+  const rows = await store.recordsByStudent(studentId);
   const typeLabel: Record<string, string> = {
     choice: "单选",
     judge: "判断",
@@ -24,7 +26,7 @@ export async function GET(request: NextRequest) {
         : ["WA", "TLE", "RE", "CE"].includes(r.result)
           ? "未通过"
           : "答错",
-    isCorrect: r.is_correct === 1,
+    isCorrect: (r.is_correct as unknown as number) === 1,
     createdAt: r.created_at,
     difficulty: r.difficulty,
     knowledge_point: r.knowledge_point,

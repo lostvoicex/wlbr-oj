@@ -31,12 +31,12 @@ function push(history: ChatMsg[], role: ChatMsg["role"], content: string) {
 
 export async function tutorTurn(req: TutorReq): Promise<TutorOut> {
   const store = getStore();
-  const q = store.getQuestion(req.questionId);
+  const q = await store.getQuestion(req.questionId);
   if (!q) {
     return { reply: "这道题好像不见了，去问问老师吧～", level: 0, done: false };
   }
 
-  const g = store.getGuidance(req.studentId, req.questionId);
+  const g = await store.getGuidance(req.studentId, req.questionId);
   let level = g?.level ?? 0;
   let stuck = g?.stuck_rounds ?? 0;
   let history: ChatMsg[] = g
@@ -55,7 +55,7 @@ export async function tutorTurn(req: TutorReq): Promise<TutorOut> {
   if (emptyLike) {
     push(history, "user", message);
     push(history, "assistant", "先告诉我你是怎么想的呀，比如你觉得这题在问什么、打算怎么做？");
-    store.upsertGuidance(req.studentId, req.questionId, level, stuck, history);
+    await store.upsertGuidance(req.studentId, req.questionId, level, stuck, history);
     return { reply: "先告诉我你是怎么想的呀，我才好接着帮你～", level, done: false };
   }
 
@@ -65,7 +65,7 @@ export async function tutorTurn(req: TutorReq): Promise<TutorOut> {
     const reply = await emotionReply(q, req.headers);
     push(history, "user", message);
     push(history, "assistant", reply);
-    store.upsertGuidance(req.studentId, req.questionId, level, stuck, history);
+    await store.upsertGuidance(req.studentId, req.questionId, level, stuck, history);
     return { reply, level, done: false };
   }
 
@@ -86,7 +86,7 @@ export async function tutorTurn(req: TutorReq): Promise<TutorOut> {
   if (correct) {
     done = true;
     push(history, "assistant", reply);
-    store.upsertGuidance(req.studentId, req.questionId, newLevel, 0, history);
+    await store.upsertGuidance(req.studentId, req.questionId, newLevel, 0, history);
     return { reply, level: newLevel, done };
   }
 
@@ -97,11 +97,11 @@ export async function tutorTurn(req: TutorReq): Promise<TutorOut> {
         reply +
         "\n\n这一关卡得有点久了，没关系！要不先去问问老师或同学，换换思路、休息一下，我们晚点再战。你已经很棒了！";
       push(history, "assistant", finalReply);
-      store.upsertGuidance(req.studentId, req.questionId, newLevel, stuck, history);
+      await store.upsertGuidance(req.studentId, req.questionId, newLevel, stuck, history);
       return { reply: finalReply, level: newLevel, done };
     }
     push(history, "assistant", reply);
-    store.upsertGuidance(req.studentId, req.questionId, newLevel, stuck, history);
+    await store.upsertGuidance(req.studentId, req.questionId, newLevel, stuck, history);
     return { reply, level: newLevel, done };
   }
 
@@ -113,12 +113,12 @@ export async function tutorTurn(req: TutorReq): Promise<TutorOut> {
       "assistant",
       reply + "\n\n好，那我们再往前走一步。接下来我带你看看【" + LEVEL_CN[newLevel] + "】这一步。",
     );
-    store.upsertGuidance(req.studentId, req.questionId, newLevel, stuck, history);
+    await store.upsertGuidance(req.studentId, req.questionId, newLevel, stuck, history);
     return { reply, level: newLevel, done };
   }
 
   push(history, "assistant", reply);
-  store.upsertGuidance(req.studentId, req.questionId, newLevel, stuck, history);
+  await store.upsertGuidance(req.studentId, req.questionId, newLevel, stuck, history);
   return { reply, level: newLevel, done };
 }
 
@@ -160,7 +160,7 @@ async function llmGuide(
 ): Promise<Record<string, unknown>> {
   const typeDesc =
     q.type === "choice"
-      ? `单选题，正确答案是「${q.answer}」。选项：${q.options.join("、")}。`
+      ? `单选题，正确答案是「${q.answer}」。选项：${(q.options ?? []).join("、")}。`
       : q.type === "judge"
         ? `判断题，正确答案是「${q.answer === "true" ? "对" : "错"}」。`
         : `编程题${q.language === "python" ? "（Python）" : q.language === "cpp" ? "(C++)" : ""}，参考答案（绝不能让学生看到完整答案，仅供你判断对错）：\n\`\`\`\n${q.reference_code}\n\`\`\``;

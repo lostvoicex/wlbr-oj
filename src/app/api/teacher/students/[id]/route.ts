@@ -6,9 +6,9 @@ export async function DELETE(
   _request: NextRequest,
   ctx: { params: Promise<{ id: string }> },
 ) {
-  if (!requireTeacher(_request))
+  if (!(await requireTeacher(_request)))
     return NextResponse.json({ ok: false, error: "未授权" }, { status: 401 });
   const { id } = await ctx.params;
-  getStore().removeStudent(Number(id));
+  await getStore().removeStudent(Number(id));
   return NextResponse.json({ ok: true });
 }

@@ -4,7 +4,7 @@ import { getForwardHeaders } from "@/lib/forward";
 import { requireTeacher } from "../classes/route";
 
 export async function POST(request: NextRequest) {
-  if (!requireTeacher(request))
+  if (!(await requireTeacher(request)))
     return NextResponse.json({ ok: false, error: "未授权" }, { status: 401 });
   const body = await request.json();
   const knowledgePoint = body.knowledgePoint || "综合";

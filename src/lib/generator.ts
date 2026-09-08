@@ -348,8 +348,8 @@ async function validateAndInsert(
     if (over) return { type, title: str(raw.title), reason: `难度超纲：${over}` };
   }
 
-  const info = getStore().insertQuestion(row as never);
-  return { id: Number(info.lastInsertRowid), type, title: str(raw.title) };
+  const { id } = await getStore().insertQuestion(row as never);
+  return { id, type, title: str(raw.title) };
 }
 
 /**

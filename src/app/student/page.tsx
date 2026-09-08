@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { clearStudent, loadStudent } from "@/lib/session";
 import { useStudent } from "@/hooks/use-student";
 import { DIFF_LABELS, LANG_LABELS } from "@/lib/constants";
+import { api } from "@/lib/client";
+import { FetchError } from "@/components/error-boundary";
 
 interface QItem {
   id: number;
@@ -47,6 +49,8 @@ export default function StudentDashboard() {
     language: student?.classId ? "all" : "all",
   });
   const [known, setKnown] = useState<string[]>([]);
+  const [fetchErr, setFetchErr] = useState("");
+  const [retryTick, setRetryTick] = useState(0);
 
   const loadQuestions = useCallback(
     async (f = filters) => {
@@ -59,12 +63,18 @@ export default function StudentDashboard() {
         knowledgePoint: f.knowledgePoint,
         language: f.language,
       });
-      const d = await fetch(`/api/student/questions?${params}`).then((r) =>
-        r.json(),
-      );
-      setQuestions(d.questions || []);
-      const k = d.questions?.map((q: QItem) => q.knowledge_point) || [];
-      setKnown(Array.from(new Set(k)));
+      setFetchErr("");
+      try {
+        const d = await api<{ questions: QItem[] }>(
+          `/api/student/questions?${params}`,
+        );
+        setQuestions(d.questions || []);
+        const k = d.questions?.map((q: QItem) => q.knowledge_point) || [];
+        setKnown(Array.from(new Set(k)));
+      } catch (e: any) {
+        setQuestions([]);
+        setFetchErr(e?.message || "网络开小差啦，点我重试");
+      }
     },
     [],
   );
@@ -78,23 +88,29 @@ export default function StudentDashboard() {
     refreshRecords();
     refreshStats();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [retryTick]);
 
   async function refreshRecords() {
     const s = loadStudent();
     if (!s) return;
-    const d = await fetch(`/api/student/records?studentId=${s.id}`).then((r) =>
-      r.json(),
-    );
-    setRecords(d.records || []);
+    try {
+      const d = await api<{ records: RecordItem[] }>(
+        `/api/student/records?studentId=${s.id}`,
+      );
+      setRecords(d.records || []);
+    } catch {
+      setRecords([]);
+    }
   }
   async function refreshStats() {
     const s = loadStudent();
     if (!s) return;
-    const d = await fetch(`/api/student/stats?studentId=${s.id}`).then((r) =>
-      r.json(),
-    );
-    setStats(d);
+    try {
+      const d = await api<any>(`/api/student/stats?studentId=${s.id}`);
+      setStats(d);
+    } catch {
+      setStats(null);
+    }
   }
 
   if (!student) return null;
@@ -216,8 +232,18 @@ export default function StudentDashboard() {
               </div>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {questions.map((q) => (
+            {fetchErr ? (
+              <FetchError
+                message={fetchErr}
+                onRetry={() => setRetryTick((t) => t + 1)}
+              />
+            ) : questions.length === 0 ? (
+              <p className="rounded-2xl bg-white p-6 text-center text-sm text-slate-400">
+                这个筛选项下还没有题目，换个条件看看吧～
+              </p>
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {questions.map((q) => (
                 <button
                   key={q.id}
                   onClick={() => router.push(`/question/${q.id}`)}
@@ -254,12 +280,8 @@ export default function StudentDashboard() {
                   </p>
                 </button>
               ))}
-              {questions.length === 0 && (
-                <p className="col-span-full py-10 text-center text-slate-400">
-                  没有符合条件的题，换个条件试试～
-                </p>
-              )}
-            </div>
+              </div>
+            )}
           </section>
         )}
 

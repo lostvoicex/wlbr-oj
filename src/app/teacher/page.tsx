@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { DIFF_LABELS, LANG_LABELS } from "@/lib/constants";
+import { api as req } from "@/lib/client";
 
 const TYPE_LABEL: Record<string, string> = {
   choice: "单选",
@@ -17,16 +18,15 @@ function token() {
     return "";
   }
 }
-async function api(url: string, options: RequestInit = {}) {
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-    "x-teacher-token": token(),
-  };
-  const res = await fetch(url, {
+async function tapi<T = any>(url: string, options: RequestInit = {}) {
+  return req<T>(url, {
     ...options,
-    headers: { ...headers, ...(options.headers || {}) },
+    headers: {
+      "Content-Type": "application/json",
+      "x-teacher-token": token(),
+      ...(options.headers || {}),
+    },
   });
-  return res.json();
 }
 
 export default function TeacherAdmin() {
@@ -94,14 +94,14 @@ export default function TeacherAdmin() {
 function ClassesTab() {
   const [classes, setClasses] = useState<any[]>([]);
   const [newName, setNewName] = useState("");
-  const refresh = () => api("/api/teacher/classes").then((d) => setClasses(d.classes || []));
+  const refresh = () => tapi("/api/teacher/classes").then((d) => setClasses(d.classes || []));
   useEffect(() => {
     refresh();
   }, []);
 
   async function addClass() {
     if (!newName.trim()) return;
-    await api("/api/teacher/classes", { method: "POST", body: JSON.stringify({ name: newName }) });
+    await tapi("/api/teacher/classes", { method: "POST", body: JSON.stringify({ name: newName }) });
     setNewName("");
     refresh();
   }
@@ -146,7 +146,7 @@ function ClassCard({ cls, onChanged }: { cls: any; onChanged: () => void }) {
       .map((s) => s.trim())
       .filter(Boolean);
     if (!list.length) return;
-    await api(`/api/teacher/classes/${cls.id}/students`, {
+    await tapi(`/api/teacher/classes/${cls.id}/students`, {
       method: "POST",
       body: JSON.stringify({ names: list }),
     });
@@ -156,12 +156,12 @@ function ClassCard({ cls, onChanged }: { cls: any; onChanged: () => void }) {
     onChanged();
   }
   async function delStudent(id: number) {
-    await api(`/api/teacher/students/${id}`, { method: "DELETE" });
+    await tapi(`/api/teacher/students/${id}`, { method: "DELETE" });
     onChanged();
   }
   async function delClass() {
     if (confirm(`确定删除班级「${cls.name}」及其所有学生吗？`)) {
-      await api(`/api/teacher/classes/${cls.id}`, { method: "DELETE" });
+      await tapi(`/api/teacher/classes/${cls.id}`, { method: "DELETE" });
       onChanged();
     }
   }
@@ -229,14 +229,14 @@ function GenTab() {
   const [result, setResult] = useState<any>(null);
 
   useEffect(() => {
-    api("/api/teacher/llm-status").then((d) => setStatus(d));
+    tapi("/api/teacher/llm-status").then((d) => setStatus(d));
   }, []);
 
   async function generate() {
     setRunning(true);
     setResult(null);
     try {
-      const d = await api("/api/teacher/generate", {
+      const d = await tapi("/api/teacher/generate", {
         method: "POST",
         body: JSON.stringify(form),
       });
@@ -351,14 +351,14 @@ function GenTab() {
 
 function BankTab() {
   const [list, setList] = useState<any[]>([]);
-  const refresh = () => api("/api/teacher/questions").then((d) => setList(d.questions || []));
+  const refresh = () => tapi("/api/teacher/questions").then((d) => setList(d.questions || []));
   useEffect(() => {
     refresh();
   }, []);
 
   async function del(id: number) {
     if (confirm("确定删除这道题吗？")) {
-      await api(`/api/teacher/questions/${id}`, { method: "DELETE" });
+      await tapi(`/api/teacher/questions/${id}`, { method: "DELETE" });
       refresh();
     }
   }
@@ -420,7 +420,7 @@ function DataTab() {
   const [data, setData] = useState<any>(null);
 
   useEffect(() => {
-    api("/api/teacher/classes").then((d) => {
+    tapi("/api/teacher/classes").then((d) => {
       setClasses(d.classes || []);
       if (d.classes?.length) setClassId(d.classes[0].id);
     });
@@ -428,7 +428,7 @@ function DataTab() {
 
   useEffect(() => {
     if (classId === null) return;
-    api(`/api/teacher/class-stats/${classId}`).then((d) => setData(d));
+    tapi(`/api/teacher/class-stats/${classId}`).then((d) => setData(d));
   }, [classId]);
 
   return (
