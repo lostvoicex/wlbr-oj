@@ -1,0 +1,12 @@
+node_modules
+.next
+dist
+.git
+.gitignore
+*.log
+.preview
+.preview.*
+Dockerfile
+.dockerignore
+.DS_Store
+coverage
