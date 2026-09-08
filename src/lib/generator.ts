@@ -14,6 +14,8 @@ export interface GenOptions {
   language: "cpp" | "python" | "both";
   teacherId: number;
   headers?: Record<string, string>;
+  /** 可选：实时进度日志回调（用于 SSE 流式展示验题过程） */
+  onProgress?: GenProgress;
 }
 
 export interface GenResult {
@@ -27,6 +29,13 @@ interface QuestionResult {
   title: string;
   reason?: string;
 }
+
+/** 出题流水线实时日志：level=info 过程 / ok 通过入库 / fail 打回重生 / done 汇总 */
+export interface GenLog {
+  level: "info" | "ok" | "fail" | "done";
+  text: string;
+}
+export type GenProgress = (log: GenLog) => void;
 
 interface FailResult {
   type: GenType;
@@ -306,20 +315,29 @@ function validateItem(
   };
 }
 
-/** 入库前自动验证流水线 + 入库 */
+/** 入库前自动验证流水线 + 入库；通过 onProgress 实时汇报每一步 */
 async function validateAndInsert(
   type: GenType,
   raw: Record<string, unknown>,
   opts: GenOptions,
 ): Promise<QuestionResult | null> {
+  const title = str(raw.title) || str(raw.stem).slice(0, 12) || "(无题)";
+  const log = (level: GenLog["level"], text: string) =>
+    opts.onProgress?.({ level, text });
+  const typeName = type === "choice" ? "单选" : type === "judge" ? "判断" : "编程";
+
+  log("info", `[${typeName}] 《${title}》开始结构校验…`);
   const v = validateItem(type, raw, opts);
   if (!v.ok) {
-    return { type, title: str(raw.title), reason: v.reason };
+    log("fail", `[${typeName}] 《${title}》结构校验未通过：${v.reason}，打回重生`);
+    return { type, title, reason: v.reason };
   }
   const row = v.row!;
+  log("info", `[${typeName}] 《${title}》结构校验通过 ✓`);
 
   if (type === "program") {
     const targetLang = (row.language as string) === "python" ? "python" : "cpp";
+    log("info", `[编程] 《${title}》沙箱实跑参考代码（${targetLang}）…`);
     // 沙箱实跑参考代码
     const run = await verifyReferenceCode(
       targetLang,
@@ -329,31 +347,39 @@ async function validateAndInsert(
       row.memory_limit_mb as number,
     );
     if (run.status !== "AC") {
-      return {
-        type,
-        title: str(raw.title),
-        reason: `参考代码沙箱验证未通过(${run.status})：第${(run.failedCaseIndex ?? 0) + 1}组 ${
-          run.detail ?? ""
-        }`,
-      };
+      const reason = `参考代码沙箱验证未通过(${run.status})：第${(run.failedCaseIndex ?? 0) + 1}组 ${
+        run.detail ?? ""
+      }`;
+      log("fail", `[编程] 《${title}》沙箱第${(run.failedCaseIndex ?? 0) + 1}组用例不符（${run.status}），打回重生`);
+      return { type, title, reason };
     }
+    const totalCases = (row.test_cases as unknown[]).length;
+    log("info", `[编程] 《${title}》沙箱实跑 ${totalCases}/${totalCases} 用例通过 ✓`);
     // 难度超纲检测
     const over = checkOverScope(targetLang, row.reference_code as string, opts.difficulty);
-    if (over) return { type, title: str(raw.title), reason: `难度超纲：${over}` };
+    if (over) {
+      log("fail", `[编程] 《${title}》难度超纲（${over}），打回重生`);
+      return { type, title, reason: `难度超纲：${over}` };
+    }
+    log("info", `[编程] 《${title}》超纲检测通过 ✓`);
   } else {
     const over = checkOverScope(
       row.language === "python" ? "python" : "cpp",
       row.reference_code as string,
       opts.difficulty,
     );
-    if (over) return { type, title: str(raw.title), reason: `难度超纲：${over}` };
+    if (over) {
+      log("fail", `[${typeName}] 《${title}》难度超纲（${over}），打回重生`);
+      return { type, title, reason: `难度超纲：${over}` };
+    }
   }
 
   const { id } = await getStore().insertQuestion(
     { ...row, teacher_id: opts.teacherId } as never,
     opts.teacherId,
   );
-  return { id, type, title: str(raw.title) };
+  log("ok", `[${typeName}] 《${title}》全部校验通过，已入库 ✅`);
+  return { id, type, title };
 }
 
 /**
@@ -366,10 +392,13 @@ export async function generateQuestions(
   type: GenType | "all",
 ): Promise<GenResult> {
   const result: GenResult = { inserted: [], failures: [] };
+  const log = (level: GenLog["level"], text: string) => opts.onProgress?.({ level, text });
+  const typeName = (t: GenType) => (t === "choice" ? "单选题" : t === "judge" ? "判断题" : "编程题");
   const types: GenType[] =
     type === "all" ? ["choice", "judge", "program"] : [type];
 
   for (const t of types) {
+    log("info", `═══ 开始生成${typeName(t)} ═══`);
     let items: unknown[] = [];
     const insertedIds = new Set<number>();
     const failureTitles = new Set<string>();
@@ -377,10 +406,14 @@ export async function generateQuestions(
     // 重试 ≤2 次（共最多 3 轮）
     while (attempts <= 2) {
       attempts++;
+      if (attempts > 1) log("info", `[${typeName(t)}] 第 ${attempts} 轮：有题目被打回，重新生成补齐…`);
       // 1) LLM 生成（自带解析，失败抛错）
       try {
+        log("info", `[${typeName(t)}] 正在请 AI 出题（第 ${attempts} 轮）…`);
         items = await callType(t, opts, opts.headers);
+        log("info", `[${typeName(t)}] AI 返回 ${items.length} 道候选，开始逐题验证…`);
       } catch (e) {
+        log("fail", `[${typeName(t)}] AI 调用/解析失败：${(e as Error).message.slice(0, 120)}`);
         if (attempts > 2) {
           result.failures.push({
             type: t,
@@ -415,9 +448,16 @@ export async function generateQuestions(
         }
       }
 
-      if (!anyFail) break; // 本轮全部通过，进入下一题型
-      if (attempts > 2) break; // 已达重试上限
+      if (!anyFail) {
+        log("ok", `═══ ${typeName(t)}完成：本轮 ${insertedIds.size} 道全部入库 ═══`);
+        break; // 本轮全部通过，进入下一题型
+      }
+      if (attempts > 2) {
+        log("fail", `═══ ${typeName(t)}达到重试上限：入库 ${insertedIds.size} 道，${result.failures.filter(f=>f.type===t).length} 道未通过 ═══`);
+        break; // 已达重试上限
+      }
     }
   }
+  log("done", `全部结束：成功入库 ${result.inserted.length} 道题${result.failures.length ? `，${result.failures.length} 道验证未通过` : ""}。`);
   return result;
 }

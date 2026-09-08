@@ -61,7 +61,8 @@ export async function POST(request: NextRequest) {
         { status: 200 },
       );
     }
-    // 其它服务端错误：返回结构化 JSON，不让前端 .json() 崩
+    // 其它服务端错误：记录真实堆栈便于排障，返回结构化 JSON，不让前端 .json() 崩
+    console.error("[tutor] unhandled error:", e);
     return NextResponse.json(
       { ok: false, code: "INTERNAL", error: "服务开小差了，请稍后重试" },
       { status: 500 },

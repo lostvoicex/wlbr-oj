@@ -24,9 +24,34 @@ export interface TutorReq {
 const LEVEL_CN = ["拆题", "思路方向", "伪代码框架", "不完整代码片段"];
 const STUCK_LIMIT = 3;
 
+/** 向对话历史追加消息；超过上限时原地裁剪，保证多轮上下文始终有界 */
 function push(history: ChatMsg[], role: ChatMsg["role"], content: string) {
   history.push({ role, content });
-  if (history.length > 30) history = history.slice(-30);
+  if (history.length > 30) {
+    history.splice(0, history.length - 30);
+  }
+}
+
+/** 从持久化记录恢复历史：db 层已做 jparse，这里再做一层防御，兼容异常/旧格式 */
+function loadHistory(raw: unknown): ChatMsg[] {
+  let arr: any = raw;
+  if (typeof arr === "string") {
+    try {
+      arr = JSON.parse(arr);
+    } catch {
+      arr = [];
+    }
+  }
+  if (!Array.isArray(arr)) return [];
+  return arr
+    .filter(
+      (m): m is ChatMsg =>
+        !!m &&
+        (m.role === "user" || m.role === "assistant" || m.role === "system") &&
+        typeof m.content === "string" &&
+        m.content.length > 0,
+    )
+    .slice(-30);
 }
 
 export async function tutorTurn(req: TutorReq): Promise<TutorOut> {
@@ -39,9 +64,7 @@ export async function tutorTurn(req: TutorReq): Promise<TutorOut> {
   const g = await store.getGuidance(req.studentId, req.questionId);
   let level = g?.level ?? 0;
   let stuck = g?.stuck_rounds ?? 0;
-  let history: ChatMsg[] = g
-    ? (JSON.parse(g.history) as ChatMsg[])
-    : [];
+  let history: ChatMsg[] = loadHistory(g?.history);
 
   const message = (req.message || "").trim();
 

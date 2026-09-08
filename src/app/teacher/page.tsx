@@ -264,24 +264,79 @@ function GenTab() {
   const [status, setStatus] = useState<any>(null);
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<any>(null);
+  const [logs, setLogs] = useState<{ level: string; text: string }[]>([]);
+  const logRef = React.useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     tapi("/api/teacher/llm-status").then((d) => setStatus(d));
   }, []);
 
+  // 日志自动滚动到底部
+  useEffect(() => {
+    logRef.current?.scrollTo({ top: logRef.current.scrollHeight, behavior: "smooth" });
+  }, [logs]);
+
   async function generate() {
     setRunning(true);
     setResult(null);
+    setLogs([{ level: "info", text: "🚀 开始出题，验题流水线启动…" }]);
     try {
-      const d = await tapi("/api/teacher/generate", {
+      const resp = await fetch("/api/teacher/generate", {
         method: "POST",
+        headers: { "Content-Type": "application/json", "x-teacher-token": token() },
         body: JSON.stringify(form),
       });
-      setResult(d);
+      if (!resp.ok || !resp.body) {
+        const j = await resp.json().catch(() => null);
+        setResult({ ok: false, error: j?.error || "出题请求失败，请稍后重试" });
+        return;
+      }
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const parts = buffer.split("\n\n");
+        buffer = parts.pop() || "";
+        for (const part of parts) {
+          const lines = part.split("\n");
+          const ev = lines.find((l) => l.startsWith("event:"))?.slice(6).trim() || "message";
+          const dataLine = lines.find((l) => l.startsWith("data:"))?.slice(5).trim();
+          if (!dataLine) continue;
+          let data: any;
+          try {
+            data = JSON.parse(dataLine);
+          } catch {
+            continue;
+          }
+          if (ev === "log") {
+            setLogs((prev) => [...prev, { level: data.level, text: data.text }]);
+          } else if (ev === "done") {
+            setResult(data);
+          } else if (ev === "error") {
+            setResult(data);
+            setLogs((prev) => [
+              ...prev,
+              { level: "fail", text: data.llmError ? `⚠️ ${data.error}` : `⚠️ ${data.error}` },
+            ]);
+          }
+        }
+      }
+    } catch (e: any) {
+      setResult({ ok: false, error: "网络开小差啦，请稍后重试" });
     } finally {
       setRunning(false);
     }
   }
+
+  const logColor: Record<string, string> = {
+    info: "text-slate-600",
+    ok: "text-emerald-600 font-bold",
+    fail: "text-rose-500 font-bold",
+    done: "text-slate-800 font-black",
+  };
 
   return (
     <section className="space-y-4">
@@ -366,6 +421,48 @@ function GenTab() {
         </button>
       </div>
 
+      {/* 实时验题日志 */}
+      {(running || logs.length > 0) && (
+        <div className="rounded-2xl bg-white p-5 shadow-sm">
+          <div className="mb-2 flex items-center justify-between">
+            <h3 className="font-black text-slate-800">📜 验题实时日志</h3>
+            {running && (
+              <span className="flex items-center gap-1 text-xs text-slate-400">
+                <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
+                验题中
+              </span>
+            )}
+          </div>
+          <div
+            ref={logRef}
+            className="max-h-72 overflow-y-auto rounded-xl bg-slate-900 p-4 font-mono text-xs leading-6"
+          >
+            {logs.map((l, i) => (
+              <div
+                key={i}
+                className={
+                  l.level === "ok"
+                    ? "text-emerald-400"
+                    : l.level === "fail"
+                      ? "text-rose-400"
+                      : l.level === "done"
+                        ? "text-amber-300 font-bold"
+                        : "text-slate-300"
+                }
+              >
+                {l.text}
+              </div>
+            ))}
+            {running && (
+              <div className="mt-1 animate-pulse text-slate-500">▍</div>
+            )}
+          </div>
+          <p className={`mt-2 text-xs ${logColor}`}>
+            ✓ 绿色 = 通过入库　✗ 红色 = 被打回重生　可在此看到每道题的真实验题进度
+          </p>
+        </div>
+      )}
+
       {result && !result.ok && (
         <div className="rounded-2xl bg-rose-50 p-4 text-sm text-rose-600">
           {result.error}
@@ -379,7 +476,7 @@ function GenTab() {
               <span className="ml-2 text-rose-500">，{result.failureCount} 道验证未通过</span>
             )}
           </p>
-          <ul className="mt-3 space-y-1 text-xs text-slate-500 max-h-64 overflow-y-auto">
+          <ul className="mt-3 max-h-64 space-y-1 overflow-y-auto text-xs text-slate-500">
             {result.inserted.map((q: any, i: number) => (
               <li key={i}>
                 [{TYPE_LABEL[q.type]}] {q.title}
@@ -399,10 +496,23 @@ function GenTab() {
 
 function BankTab() {
   const [list, setList] = useState<any[]>([]);
+  const [detail, setDetail] = useState<any>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
   const refresh = () => tapi("/api/teacher/questions").then((d) => setList(d.questions || []));
   useEffect(() => {
     refresh();
   }, []);
+
+  async function openDetail(id: number) {
+    setDetailLoading(true);
+    setDetail(null);
+    try {
+      const d = await tapi(`/api/teacher/questions/${id}`);
+      if (d.ok) setDetail(d.question);
+    } finally {
+      setDetailLoading(false);
+    }
+  }
 
   async function del(id: number) {
     if (confirm("确定删除这道题吗？")) {
@@ -442,6 +552,12 @@ function BankTab() {
                   <span className="ml-1 text-xs text-slate-400">({q.correct_count}/{q.submit_count})</span>
                 </td>
                 <td className="py-2">
+                  <button
+                    onClick={() => openDetail(q.id)}
+                    className="mr-3 text-blue-600 hover:underline"
+                  >
+                    预览
+                  </button>
                   <button onClick={() => del(q.id)} className="text-rose-500 hover:underline">
                     删除
                   </button>
@@ -458,6 +574,128 @@ function BankTab() {
           </tbody>
         </table>
       </div>
+
+      {/* 题目只读详情弹窗 */}
+      {detailLoading && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onClick={() => setDetailLoading(false)}
+        >
+          <div className="rounded-2xl bg-white p-6 text-sm text-slate-500">题目加载中…</div>
+        </div>
+      )}
+      {detail && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onClick={() => setDetail(null)}
+        >
+          <div
+            className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-start justify-between gap-3">
+              <div>
+                <div className="mb-1 flex flex-wrap items-center gap-2">
+                  <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs font-bold text-blue-700">
+                    {TYPE_LABEL[detail.type]}
+                  </span>
+                  <span className="text-xs text-amber-600">
+                    难度 {DIFF_LABELS[detail.difficulty]}
+                  </span>
+                  <span className="text-xs text-slate-400">
+                    {detail.language === "both"
+                      ? "C++/Python"
+                      : detail.language === "python"
+                        ? "Python"
+                        : "C++"}
+                  </span>
+                  <span className="text-xs text-slate-400">知识点：{detail.knowledge_point}</span>
+                </div>
+                <h4 className="text-lg font-black text-slate-800">{detail.title}</h4>
+              </div>
+              <button
+                onClick={() => setDetail(null)}
+                className="shrink-0 rounded-full px-3 py-1 text-slate-400 hover:bg-slate-100"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* 题面 */}
+            <div className="mb-4 whitespace-pre-wrap rounded-xl bg-slate-50 p-4 text-sm leading-7 text-slate-700">
+              {detail.stem}
+            </div>
+
+            {/* 选择题选项 + 答案 */}
+            {detail.type === "choice" && detail.options?.length > 0 && (
+              <div className="mb-4 space-y-1 text-sm">
+                {detail.options.map((opt: string, i: number) => {
+                  const letter = String.fromCharCode(65 + i);
+                  const isAns =
+                    detail.answer === letter ||
+                    detail.answer === String(i) ||
+                    detail.answer === opt;
+                  return (
+                    <div
+                      key={i}
+                      className={`rounded-lg px-3 py-2 ${
+                        isAns ? "bg-emerald-50 font-bold text-emerald-700" : "bg-slate-50 text-slate-600"
+                      }`}
+                    >
+                      {letter}. {opt} {isAns && "✓ 正确答案"}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            {detail.type === "judge" && (
+              <div className="mb-4 rounded-lg bg-emerald-50 px-3 py-2 text-sm font-bold text-emerald-700">
+                正确答案：{detail.answer === "true" || detail.answer === "正确" ? "✓ 正确" : "✗ 错误"}
+              </div>
+            )}
+
+            {/* 编程题：样例 + 用例数 + 参考代码 */}
+            {detail.type === "program" && (
+              <>
+                <div className="mb-2 text-xs font-bold text-slate-500">
+                  测试用例（{detail.sample_count} 组，含样例）· 时间限制 {detail.time_limit_ms}ms
+                </div>
+                <div className="mb-4 space-y-2">
+                  {detail.test_cases?.slice(0, 3).map((c: any, i: number) => (
+                    <div key={i} className="grid grid-cols-2 gap-2 text-xs">
+                      <div className="rounded-lg bg-slate-900 p-2 text-slate-200">
+                        <div className="mb-1 text-slate-400">输入 {i + 1}</div>
+                        <pre className="whitespace-pre-wrap font-mono">{c.input}</pre>
+                      </div>
+                      <div className="rounded-lg bg-slate-900 p-2 text-slate-200">
+                        <div className="mb-1 text-slate-400">输出 {i + 1}</div>
+                        <pre className="whitespace-pre-wrap font-mono">{c.output}</pre>
+                      </div>
+                    </div>
+                  ))}
+                  {detail.sample_count > 3 && (
+                    <div className="text-xs text-slate-400">… 其余 {detail.sample_count - 3} 组用例略</div>
+                  )}
+                </div>
+                <div className="mb-1 text-xs font-bold text-slate-500">参考代码（AI 生成，已通过沙箱验证）</div>
+                <pre className="mb-4 overflow-x-auto rounded-xl bg-slate-900 p-4 font-mono text-xs leading-6 text-emerald-200">
+                  {detail.reference_code}
+                </pre>
+              </>
+            )}
+
+            {/* 解析 */}
+            {detail.analysis && (
+              <>
+                <div className="mb-1 text-xs font-bold text-slate-500">解析 / 参考思路</div>
+                <div className="whitespace-pre-wrap rounded-xl bg-amber-50 p-4 text-sm leading-7 text-slate-700">
+                  {detail.analysis}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </section>
   );
 }
