@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { DIFF_LABELS, LANG_LABELS } from "@/lib/constants";
 import { api as req } from "@/lib/client";
+import { BrandLogo, BRAND_NAME } from "@/components/brand";
 
 const TYPE_LABEL: Record<string, string> = {
   choice: "单选",
@@ -47,7 +48,11 @@ export default function TeacherAdmin() {
     <main className="min-h-screen bg-slate-100">
       <header className="bg-slate-900 px-5 py-3 text-white">
         <div className="mx-auto flex max-w-6xl items-center justify-between">
-          <h1 className="font-black">🧑‍🏫 乐学编程 · 教师工作台</h1>
+          <div className="flex items-center gap-2">
+            {/* Logo 位（占位）：明天替换为真实 logo 图片 */}
+            <BrandLogo size={34} variant="light" />
+            <h1 className="font-black">{BRAND_NAME} · 教师工作台</h1>
+          </div>
           <button
             onClick={() => {
               localStorage.removeItem("oj_teacher");

@@ -4,8 +4,8 @@ import { ErrorBoundary } from '@/components/error-boundary';
 
 export const metadata: Metadata = {
   title: {
-    default: '乐学编程 OJ | 少儿在线刷题',
-    template: '%s | 乐学编程 OJ',
+    default: 'wlbr小助手 | 少儿在线刷题',
+    template: '%s | wlbr小助手',
   },
   description:
     '面向 9~12 岁少儿的编程在线刷题平台，支持 C++ 与 Python，趣味题目 + AI 助教陪学。',

@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/client";
+import { BrandLogo, BRAND_NAME } from "@/components/brand";
 
 export default function TeacherLogin() {
   const router = useRouter();
@@ -35,9 +36,12 @@ export default function TeacherLogin() {
   return (
     <main className="flex min-h-screen items-center justify-center bg-slate-100 px-4">
       <div className="w-full max-w-sm rounded-3xl bg-white p-8 shadow-lg">
-        <div className="mb-2 text-center text-4xl">🧑‍🏫</div>
+        <div className="mb-3 flex justify-center">
+          {/* Logo 位（占位）：明天替换为真实 logo 图片 */}
+          <BrandLogo size={64} variant="white" />
+        </div>
         <h1 className="mb-1 text-center text-xl font-black text-slate-800">
-          老师管理后台
+          {BRAND_NAME} · 老师管理后台
         </h1>
         <p className="mb-1 text-center text-sm text-slate-400">
           请输入管理密码

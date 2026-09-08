@@ -9,6 +9,7 @@ import { CodeEditor } from "@/components/code-editor";
 import { AiTutor } from "@/components/ai-tutor";
 import { api } from "@/lib/client";
 import { FetchError } from "@/components/error-boundary";
+import { BrandLogo, BRAND_NAME } from "@/components/brand";
 
 interface Q {
   id: number;
@@ -198,12 +199,19 @@ export default function AnswerPage() {
     <main className="min-h-screen bg-slate-50 pb-24">
       <header className="sticky top-0 z-30 bg-white/90 px-5 py-3 shadow-sm backdrop-blur">
         <div className="mx-auto flex max-w-5xl items-center justify-between">
-          <button
-            onClick={() => router.push("/student")}
-            className="text-sm font-bold text-slate-500 hover:text-indigo-500"
-          >
-            ← 返回题库
-          </button>
+          <div className="flex items-center gap-2">
+            {/* Logo 位（占位）：明天替换为真实 logo 图片 */}
+            <BrandLogo size={34} variant="white" />
+            <span className="hidden text-xs font-black text-slate-400 sm:inline">
+              {BRAND_NAME}
+            </span>
+            <button
+              onClick={() => router.push("/student")}
+              className="ml-1 text-sm font-bold text-slate-500 hover:text-indigo-500"
+            >
+              ← 返回题库
+            </button>
+          </div>
           <div className="flex items-center gap-2">
             <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-600">
               {q.knowledge_point}

@@ -7,6 +7,7 @@ import { useStudent } from "@/hooks/use-student";
 import { DIFF_LABELS, LANG_LABELS } from "@/lib/constants";
 import { api } from "@/lib/client";
 import { FetchError } from "@/components/error-boundary";
+import { BrandLogo, BRAND_NAME } from "@/components/brand";
 
 interface QItem {
   id: number;
@@ -120,12 +121,21 @@ export default function StudentDashboard() {
     <main className="min-h-screen bg-slate-50">
       <header className="bg-gradient-to-r from-indigo-500 to-violet-500 px-5 py-4 text-white">
         <div className="mx-auto flex max-w-6xl items-center justify-between">
+        <div className="flex items-center gap-3">
+          {/* Logo 位（占位）：明天替换为真实 logo 图片 */}
+          <BrandLogo size={40} variant="light" />
           <div>
-            <h1 className="text-xl font-black">👋 嗨，{student.name}！</h1>
-            <p className="text-sm text-white/85">
+            <div className="text-[11px] font-bold leading-tight text-white/70">
+              {BRAND_NAME}
+            </div>
+            <h1 className="text-xl font-black leading-tight">
+              👋 嗨，{student.name}！
+            </h1>
+            <p className="text-xs text-white/85">
               {student.className} · 今天也要加油哦
             </p>
           </div>
+        </div>
           <div className="flex items-center gap-3">
             <div className="hidden rounded-full bg-white/20 px-4 py-1.5 text-sm font-bold sm:block">
               正确率 {st.accuracy}%

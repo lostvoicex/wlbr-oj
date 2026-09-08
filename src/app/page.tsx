@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { saveStudent, loadStudent } from "@/lib/session";
 import { api } from "@/lib/client";
 import { FetchError } from "@/components/error-boundary";
+import { BrandLogo, BRAND_NAME } from "@/components/brand";
 
 interface ClassInfo {
   id: number;
@@ -85,11 +86,12 @@ export default function LoginPage() {
   return (
     <main className="page-bg flex min-h-screen flex-col items-center justify-center px-4 py-10">
       <div className="mb-8 text-center">
-        <div className="mb-2 inline-block rounded-2xl bg-white/90 px-5 py-2 text-4xl shadow-md">
-          🚀
+        {/* Logo 位（占位）：明天替换为真实 logo 图片 */}
+        <div className="mb-3 flex justify-center">
+          <BrandLogo size={72} variant="light" />
         </div>
         <h1 className="text-3xl font-black text-white drop-shadow md:text-4xl">
-          乐学编程 OJ
+          {BRAND_NAME}
         </h1>
         <p className="mt-2 text-white/90">选上你的名字，一起闯关刷题吧！</p>
       </div>
