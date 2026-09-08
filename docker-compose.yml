@@ -1,0 +1,52 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: oj-postgres
+    restart: always
+    # 使用外部托管数据库时：把本 db 服务整段删除（或注释），并在 .env 填好 PGDATABASE_URL，
+    # 同时把下方 app 环境的 PGDATABASE_URL 改为 ${PGDATABASE_URL} 即可。
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-oj}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_db_password}
+      POSTGRES_DB: ${POSTGRES_DB:-oj}
+    volumes:
+      - oj_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-oj} -d ${POSTGRES_DB:-oj}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    # 默认不对外暴露端口，仅容器内网互通；需要外部连库时再取消注释：
+    # ports:
+    #   - "5432:5432"
+
+  app:
+    # 方式一：本地源码构建
+    build: .
+    image: oj-app:latest
+    container_name: oj-app
+    restart: always
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 5000
+      # 指向同 compose 内的 postgres
+      PGDATABASE_URL: postgres://${POSTGRES_USER:-oj}:${POSTGRES_PASSWORD:-change_me_db_password}@db:5432/${POSTGRES_DB:-oj}
+      # LLM（AI 出题 / AI 助教必需）
+      LLM_BASE_URL: ${LLM_BASE_URL}
+      LLM_API_KEY: ${LLM_API_KEY}
+      LLM_MODEL: ${LLM_MODEL}
+      # 首次启动的管理员初始密码（仅在管理员账号不存在时播种，登录后请修改）
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin123}
+      # 演示教师初始密码（可选）
+      DEMO_TEACHER_PASSWORD: ${DEMO_TEACHER_PASSWORD:-demo123}
+    ports:
+      - "${APP_PORT:-8080}:5000"
+    # 判题需要运行子进程；容器已内置 g++ / python3
+    tmpfs:
+      - /tmp:exec
+
+volumes:
+  oj_pgdata:
