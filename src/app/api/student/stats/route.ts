@@ -1,0 +1,30 @@
+import { NextRequest, NextResponse } from "next/server";
+import { getStore } from "@/lib/db";
+
+export async function GET(request: NextRequest) {
+  const studentId = Number(request.nextUrl.searchParams.get("studentId") || "0");
+  const store = getStore();
+  if (!studentId) return NextResponse.json({ error: "缺少学生ID" });
+  const stats = store.studentStats(studentId);
+  const done = store.recordsByStudent(studentId);
+  const byType = stats.byType.map((t) => ({
+    type: t.type,
+    total: t.cnt,
+    correct: t.correct,
+  }));
+  const byDifficulty = (stats.byDifficulty || [])
+    .filter((d) => d.difficulty)
+    .map((d) => ({
+      difficulty: d.difficulty,
+      total: d.cnt,
+      correct: d.correct,
+    }));
+  return NextResponse.json({
+    total: stats.total,
+    correct: stats.correct,
+    accuracy: stats.total ? Math.round((stats.correct / stats.total) * 100) : 0,
+    byType,
+    byDifficulty,
+    done: done.length,
+  });
+}

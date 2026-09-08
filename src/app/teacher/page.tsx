@@ -1,0 +1,524 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { DIFF_LABELS, LANG_LABELS } from "@/lib/constants";
+
+const TYPE_LABEL: Record<string, string> = {
+  choice: "单选",
+  judge: "判断",
+  program: "编程",
+};
+
+function token() {
+  try {
+    return JSON.parse(localStorage.getItem("oj_teacher") || "{}").token || "";
+  } catch {
+    return "";
+  }
+}
+async function api(url: string, options: RequestInit = {}) {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    "x-teacher-token": token(),
+  };
+  const res = await fetch(url, {
+    ...options,
+    headers: { ...headers, ...(options.headers || {}) },
+  });
+  return res.json();
+}
+
+export default function TeacherAdmin() {
+  const router = useRouter();
+  const [authed, setAuthed] = useState(false);
+  const [tab, setTab] = useState("class");
+
+  useEffect(() => {
+    if (!token()) {
+      router.replace("/teacher/login");
+      return;
+    }
+    setAuthed(true);
+  }, [router]);
+
+  if (!authed) return null;
+  return (
+    <main className="min-h-screen bg-slate-100">
+      <header className="bg-slate-900 px-5 py-3 text-white">
+        <div className="mx-auto flex max-w-6xl items-center justify-between">
+          <h1 className="font-black">🧑‍🏫 乐学编程 · 教师工作台</h1>
+          <button
+            onClick={() => {
+              localStorage.removeItem("oj_teacher");
+              router.replace("/teacher/login");
+            }}
+            className="rounded-full bg-white/10 px-4 py-1.5 text-sm hover:bg-white/20"
+          >
+            退出
+          </button>
+        </div>
+      </header>
+      <div className="mx-auto max-w-6xl px-5 py-5">
+        <div className="mb-4 flex gap-2">
+          {(
+            [
+              ["class", "👥 班级与学生"],
+              ["gen", "🤖 AI 出题"],
+              ["bank", "🗂 题库管理"],
+              ["data", "📊 班级数据"],
+            ] as const
+          ).map(([k, label]) => (
+            <button
+              key={k}
+              onClick={() => setTab(k)}
+              className={`rounded-xl px-4 py-2 text-sm font-bold ${
+                tab === k
+                  ? "bg-slate-800 text-white shadow"
+                  : "bg-white text-slate-600 shadow-sm hover:bg-slate-50"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {tab === "class" && <ClassesTab />}
+        {tab === "gen" && <GenTab />}
+        {tab === "bank" && <BankTab />}
+        {tab === "data" && <DataTab />}
+      </div>
+    </main>
+  );
+}
+
+function ClassesTab() {
+  const [classes, setClasses] = useState<any[]>([]);
+  const [newName, setNewName] = useState("");
+  const refresh = () => api("/api/teacher/classes").then((d) => setClasses(d.classes || []));
+  useEffect(() => {
+    refresh();
+  }, []);
+
+  async function addClass() {
+    if (!newName.trim()) return;
+    await api("/api/teacher/classes", { method: "POST", body: JSON.stringify({ name: newName }) });
+    setNewName("");
+    refresh();
+  }
+
+  return (
+    <section className="space-y-4">
+      <div className="flex items-center gap-2 rounded-2xl bg-white p-4 shadow-sm">
+        <input
+          value={newName}
+          onChange={(e) => setNewName(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && addClass()}
+          placeholder="新班级名称，例如：三年级A班"
+          className="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-slate-500"
+        />
+        <button
+          onClick={addClass}
+          className="rounded-xl bg-slate-800 px-4 py-2 text-sm font-bold text-white"
+        >
+          + 新建班级
+        </button>
+      </div>
+
+      {classes.map((c) => (
+        <ClassCard key={c.id} cls={c} onChanged={refresh} />
+      ))}
+      {classes.length === 0 && (
+        <p className="rounded-2xl bg-white py-10 text-center text-sm text-slate-400 shadow-sm">
+          还没有班级，先新建一个吧！
+        </p>
+      )}
+    </section>
+  );
+}
+
+function ClassCard({ cls, onChanged }: { cls: any; onChanged: () => void }) {
+  const [names, setNames] = useState("");
+  const [msg, setMsg] = useState("");
+
+  async function importStudents() {
+    const list = names
+      .split(/[\n,，;；、]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (!list.length) return;
+    await api(`/api/teacher/classes/${cls.id}/students`, {
+      method: "POST",
+      body: JSON.stringify({ names: list }),
+    });
+    setNames("");
+    setMsg(`成功导入 ${list.length} 名学生`);
+    setTimeout(() => setMsg(""), 2500);
+    onChanged();
+  }
+  async function delStudent(id: number) {
+    await api(`/api/teacher/students/${id}`, { method: "DELETE" });
+    onChanged();
+  }
+  async function delClass() {
+    if (confirm(`确定删除班级「${cls.name}」及其所有学生吗？`)) {
+      await api(`/api/teacher/classes/${cls.id}`, { method: "DELETE" });
+      onChanged();
+    }
+  }
+
+  return (
+    <div className="rounded-2xl bg-white p-4 shadow-sm">
+      <div className="mb-3 flex items-center justify-between">
+        <h3 className="font-black text-slate-800">
+          {cls.name}
+          <span className="ml-2 text-xs font-normal text-slate-400">
+            {cls.studentCount} 名学生
+          </span>
+        </h3>
+        <button onClick={delClass} className="text-sm text-rose-500 hover:underline">
+          删除班级
+        </button>
+      </div>
+
+      <div className="mb-3 flex flex-wrap gap-2">
+        {cls.students.map((s: any) => (
+          <span
+            key={s.id}
+            className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-3 py-1 text-sm"
+          >
+            {s.name}
+            <button
+              onClick={() => delStudent(s.id)}
+              className="text-slate-400 hover:text-rose-500"
+            >
+              ✕
+            </button>
+          </span>
+        ))}
+      </div>
+
+      <div className="flex items-center gap-2 rounded-xl bg-slate-50 p-2">
+        <textarea
+          value={names}
+          onChange={(e) => setNames(e.target.value)}
+          rows={2}
+          placeholder="粘贴学生姓名，用逗号/换行分隔。例如：小明,小红,小刚"
+          className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none"
+        />
+        <button
+          onClick={importStudents}
+          className="rounded-lg bg-indigo-500 px-3 py-2 text-sm font-bold text-white"
+        >
+          批量导入
+        </button>
+      </div>
+      {msg && <p className="mt-2 text-sm text-emerald-600">{msg}</p>}
+    </div>
+  );
+}
+
+function GenTab() {
+  const [form, setForm] = useState({
+    knowledgePoint: "顺序结构",
+    difficulty: 1,
+    language: "cpp",
+    type: "all",
+  });
+  const [status, setStatus] = useState<any>(null);
+  const [running, setRunning] = useState(false);
+  const [result, setResult] = useState<any>(null);
+
+  useEffect(() => {
+    api("/api/teacher/llm-status").then((d) => setStatus(d));
+  }, []);
+
+  async function generate() {
+    setRunning(true);
+    setResult(null);
+    try {
+      const d = await api("/api/teacher/generate", {
+        method: "POST",
+        body: JSON.stringify(form),
+      });
+      setResult(d);
+    } finally {
+      setRunning(false);
+    }
+  }
+
+  return (
+    <section className="space-y-4">
+      <div className="rounded-2xl bg-white p-5 shadow-sm">
+        <div className="mb-2 flex items-center justify-between">
+          <h3 className="font-black text-slate-800">🤖 AI 出题引擎</h3>
+          <span className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-500">
+            {status ? `${status.mode === "openai-compat" ? "已配置 LLM" : "平台默认模型"} · ${status.model}` : "检测中…"}
+          </span>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <label className="mb-1 block text-xs font-bold text-slate-500">知识点</label>
+            <input
+              value={form.knowledgePoint}
+              onChange={(e) => setForm({ ...form, knowledgePoint: e.target.value })}
+              placeholder="如：循环结构"
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-bold text-slate-500">难度</label>
+            <select
+              value={form.difficulty}
+              onChange={(e) => setForm({ ...form, difficulty: Number(e.target.value) })}
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+            >
+              {[1, 2, 3, 4, 5].map((d) => (
+                <option key={d} value={d}>
+                  {DIFF_LABELS[d]}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-bold text-slate-500">语言</label>
+            <select
+              value={form.language}
+              onChange={(e) => setForm({ ...form, language: e.target.value })}
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+            >
+              <option value="cpp">C++</option>
+              <option value="python">Python</option>
+              <option value="both">C++ / Python</option>
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-bold text-slate-500">题型</label>
+            <select
+              value={form.type}
+              onChange={(e) => setForm({ ...form, type: e.target.value })}
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+            >
+              <option value="all">全部（单选15+判断10+编程2）</option>
+              <option value="choice">单选 ×15</option>
+              <option value="judge">判断 ×10</option>
+              <option value="program">编程 ×2</option>
+            </select>
+          </div>
+        </div>
+        <p className="mt-3 flex items-center justify-between text-xs text-slate-400">
+          <span>出题会经过：结构校验 → 沙箱实跑 → 难度超纲检测，全部通过才入库。</span>
+          <span>耗时约 1~3 分钟</span>
+        </p>
+        <button
+          onClick={generate}
+          disabled={running}
+          className="mt-3 w-full rounded-xl bg-slate-900 py-3 font-black text-white hover:opacity-90 disabled:opacity-50"
+        >
+          {running ? "🤖 正在生成并验证，请稍候…" : "🚀 开始智能出题"}
+        </button>
+      </div>
+
+      {result && !result.ok && (
+        <div className="rounded-2xl bg-rose-50 p-4 text-sm text-rose-600">
+          {result.error}
+        </div>
+      )}
+      {result?.ok && (
+        <div className="rounded-2xl bg-white p-5 shadow-sm">
+          <p className="font-black text-emerald-600">
+            ✅ 成功入库 {result.insertedCount} 道题
+            {result.failureCount > 0 && (
+              <span className="ml-2 text-rose-500">，{result.failureCount} 道验证未通过</span>
+            )}
+          </p>
+          <ul className="mt-3 space-y-1 text-xs text-slate-500 max-h-64 overflow-y-auto">
+            {result.inserted.map((q: any, i: number) => (
+              <li key={i}>
+                [{TYPE_LABEL[q.type]}] {q.title}
+              </li>
+            ))}
+            {result.failures.map((f: any, i: number) => (
+              <li key={`f${i}`} className="text-rose-500">
+                ❌ [{TYPE_LABEL[f.type]}] {f.title || "(无标题)"} — {f.reason}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function BankTab() {
+  const [list, setList] = useState<any[]>([]);
+  const refresh = () => api("/api/teacher/questions").then((d) => setList(d.questions || []));
+  useEffect(() => {
+    refresh();
+  }, []);
+
+  async function del(id: number) {
+    if (confirm("确定删除这道题吗？")) {
+      await api(`/api/teacher/questions/${id}`, { method: "DELETE" });
+      refresh();
+    }
+  }
+
+  return (
+    <section className="rounded-2xl bg-white p-5 shadow-sm">
+      <h3 className="mb-3 font-black text-slate-800">题库（{list.length} 题）</h3>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b text-left text-xs text-slate-400">
+              <th className="py-2 pr-3">题型</th>
+              <th className="py-2 pr-3">难度</th>
+              <th className="py-2 pr-3">知识点</th>
+              <th className="py-2 pr-3">题目</th>
+              <th className="py-2 pr-3">正确率</th>
+              <th className="py-2">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {list.map((q) => (
+              <tr key={q.id} className="border-b last:border-0">
+                <td className="py-2 pr-3">
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs">
+                    {TYPE_LABEL[q.type]}
+                  </span>
+                </td>
+                <td className="py-2 pr-3 text-amber-600">{DIFF_LABELS[q.difficulty]}</td>
+                <td className="py-2 pr-3 text-slate-500">{q.knowledge_point}</td>
+                <td className="py-2 pr-3 font-medium text-slate-700">{q.title}</td>
+                <td className="py-2 pr-3">
+                  {q.accuracy === null ? "—" : `${q.accuracy}%`}
+                  <span className="ml-1 text-xs text-slate-400">({q.correct_count}/{q.submit_count})</span>
+                </td>
+                <td className="py-2">
+                  <button onClick={() => del(q.id)} className="text-rose-500 hover:underline">
+                    删除
+                  </button>
+                </td>
+              </tr>
+            ))}
+            {list.length === 0 && (
+              <tr>
+                <td colSpan={6} className="py-8 text-center text-slate-400">
+                  题库是空的，去「AI 出题」生成吧！
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+function DataTab() {
+  const [classes, setClasses] = useState<any[]>([]);
+  const [classId, setClassId] = useState<number | null>(null);
+  const [data, setData] = useState<any>(null);
+
+  useEffect(() => {
+    api("/api/teacher/classes").then((d) => {
+      setClasses(d.classes || []);
+      if (d.classes?.length) setClassId(d.classes[0].id);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (classId === null) return;
+    api(`/api/teacher/class-stats/${classId}`).then((d) => setData(d));
+  }, [classId]);
+
+  return (
+    <section className="rounded-2xl bg-white p-5 shadow-sm">
+      <div className="mb-4 flex items-center gap-3">
+        <h3 className="font-black text-slate-800">班级数据</h3>
+        <select
+          value={classId ?? ""}
+          onChange={(e) => setClassId(Number(e.target.value))}
+          className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm"
+        >
+          {classes.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {data && data.summary && (
+        <div className="mb-4 grid grid-cols-3 gap-3">
+          <Card label="学生总数" value={data.summary.total} />
+          <Card label="已开始做题" value={data.summary.allSolved} />
+          <Card label="正确率≥60%" value={data.summary.solvedStudents} />
+        </div>
+      )}
+
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b text-left text-xs text-slate-400">
+              <th className="py-2 pr-3">姓名</th>
+              <th className="py-2 pr-3">做题数</th>
+              <th className="py-2 pr-3">正确率</th>
+              <th className="py-2">卡题/需关注</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data?.students?.map((s: any) => (
+              <tr key={s.studentId} className="border-b last:border-0 align-top">
+                <td className="py-2 pr-3 font-bold text-slate-700">{s.name}</td>
+                <td className="py-2 pr-3">{s.totalProblem}</td>
+                <td className="py-2 pr-3">
+                  <span
+                    className={`font-bold ${
+                      s.accuracy >= 60 ? "text-emerald-600" : s.accuracy >= 40 ? "text-amber-500" : "text-rose-500"
+                    }`}
+                  >
+                    {s.accuracy}%
+                  </span>
+                </td>
+                <td className="py-2 text-xs text-slate-500">
+                  {s.stuckQuestions.length === 0 && s.wrongQuestions.length === 0 ? (
+                    <span className="text-emerald-500">表现良好 👍</span>
+                  ) : (
+                    <div className="space-y-1">
+                      {s.stuckQuestions.map((sq: any) => (
+                        <div key={sq.id} className="text-rose-500">
+                          卡题：{sq.title}（求助{sq.level >= 1 ? "较深" : ""}·{sq.stuck_rounds}轮）
+                        </div>
+                      ))}
+                      {s.wrongQuestions.slice(0, 2).map((w: any) => (
+                        <div key={w.id} className="text-amber-500">
+                          常错：{w.title}（试了{w.tries}次）
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </td>
+              </tr>
+            ))}
+            {data && data.students?.length === 0 && (
+              <tr>
+                <td colSpan={4} className="py-8 text-center text-slate-400">
+                  该班暂无学生
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+function Card({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="rounded-xl bg-slate-50 p-3 text-center">
+      <p className="text-xs text-slate-400">{label}</p>
+      <p className="text-2xl font-black text-slate-800">{value}</p>
+    </div>
+  );
+}

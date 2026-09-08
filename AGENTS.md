@@ -1,65 +1,52 @@
-# 项目上下文
+# AGENTS.md
 
-### 版本技术栈
+## 项目概览
+少儿编程培训机构 OJ 在线刷题系统（全栈 Next.js 应用）。双角色：
+- **学生端**：从班级名单选名字 + 密码登录；题库（单选/判断/编程）刷题、记录、统计；答题页面单题作答、编程题浏览器内编辑器 + 判题；AI 助教四层渐进引导悬浮窗。
+- **老师端**（独立密码）：班级与学生管理（批量导入）；AI 出题引擎（LLM 生成→自动验证→入库）；题库管理；班级数据统计。
 
-- **Framework**: Next.js 16 (App Router)
-- **Core**: React 19
-- **Language**: TypeScript 5
-- **UI 组件**: shadcn/ui (基于 Radix UI)
-- **Styling**: Tailwind CSS 4
+## 技术栈
+- Next.js 16 (App Router) / React 19 / TypeScript 5 / Tailwind CSS 4 / shadcn-ui 风格。
+- 数据库：SQLite（`better-sqlite3`），单文件 `data/oj.db`（已 gitignore）；集中封装在 `src/lib/db.ts`（单例 `getStore`）。
+- 判题沙箱：`src/lib/judge.ts`，子进程 + g++/python3，超时/资源限制，预留 Docker 判题机替换接口。
+- LLM：`src/lib/llm.ts` 统一封装。优先读环境变量 `LLM_BASE_URL/LLM_API_KEY/LLM_MODEL` 走 OpenAI 兼容接口；未配置时回退平台 SDK（SDK 需从请求头转发鉴权，见 `src/lib/forward.ts`）。`isLLMConfigured()` 判读可用性。
 
 ## 目录结构
-
 ```
-├── public/                 # 静态资源
-├── scripts/                # 构建与启动脚本
-│   ├── build.sh            # 构建脚本
-│   ├── dev.sh              # 开发环境启动脚本
-│   ├── prepare.sh          # 预处理脚本
-│   └── start.sh            # 生产环境启动脚本
-├── src/
-│   ├── app/                # 页面路由与布局
-│   ├── components/ui/      # Shadcn UI 组件库
-│   ├── hooks/              # 自定义 Hooks
-│   ├── lib/                # 工具库
-│   │   └── utils.ts        # 通用工具函数 (cn)
-│   └── server.ts           # 自定义服务端入口
-├── next.config.ts          # Next.js 配置
-├── package.json            # 项目依赖管理
-└── tsconfig.json           # TypeScript 配置
+src/lib/           # db / llm / judge / generator / tutor / auth / session / constants / forward
+src/app/           # 路由与页面（app router）
+  page.tsx         # 学生登录
+  student/page.tsx # 学生首页（题库/记录/统计）
+  question/[id]/page.tsx  # 单题答题（含 AI 助教）
+  teacher/login/page.tsx  # 老师登录
+  teacher/page.tsx        # 老师管理控制台
+  api/             # 全部后端接口
+src/components/    # markdown / code-editor / ai-tutor
+src/hooks/         # use-student（学生会话）
+src/data/          # SQLite 数据文件（gitignore）
 ```
 
-- 项目文件（如 app 目录、pages 目录、components 等）默认初始化到 `src/` 目录下。
+## 构建 / 测试 / 运行命令
+- 安装：`pnpm install`（**仅允许 pnpm**）
+- 开发：`pnpm dev`（端口读 `DEPLOY_RUN_PORT` / 5000，src/server.ts）
+- 静态检查：`pnpm ts-check`、`pnpm lint --quiet`
+- 接口验证：通过 `test_run` 对 `localhost:5000/api/*` 冒烟测试。LLM 相关（出题/助教）调用耗时 >10s，不适合在 test_run 的 10s 上限内测，需单独手动验证。
 
-## 包管理规范
+## 关键数据模型（表）
+- `classes`(id,name)、`students`(id,class_id,name,password[scrypt 哈希])
+- `questions`(type[choice|judge|program], language[cpp|python|both], knowledge_point, difficulty 1-5, title, stem, options(JSON), answer, analysis, reference_code, test_cases(JSON), time_limit_ms, memory_limit_mb, submit_count, correct_count)
+- `records`(student_id, question_id, submitted, result[AC/WA/TLE/RE/CE/correct/wrong], is_correct)
+- `guidance`(student_id, question_id UNIQUE, level 0-3, stuck_rounds, history(JSON))
+- `settings`(teacher_password_hash, teacher_secret)
 
-**仅允许使用 pnpm** 作为包管理器，**严禁使用 npm 或 yarn**。
-**常用命令**：
-- 安装依赖：`pnpm add <package>`
-- 安装开发依赖：`pnpm add -D <package>`
-- 安装所有依赖：`pnpm install`
-- 移除依赖：`pnpm remove <package>`
+## 生成初始数据
+`getStore()` 首次调用时 seed：老师密码 `teacher123`；演示班「启蒙一班 · 演示班」(4 名学生，密码 `123456`)；4 道样例题（单选/判断/编程·Python/编程·C++）。初始化时调用一次 `curl .../api/classes` 即可触发。
 
-## 开发规范
+## 判题结果状态
+`AC / WA / TLE / RE / CE`，其中 CE 附带编译器原始输出；逐字节比对（统一末尾换行）。编程题通过 `/api/question/program` 提交。
 
-### 编码规范
-
-- 默认按 TypeScript `strict` 心智写代码；优先复用当前作用域已声明的变量、函数、类型和导入，禁止引用未声明标识符或拼错变量名。
-- 禁止隐式 `any` 和 `as any`；函数参数、返回值、解构项、事件对象、`catch` 错误在使用前应有明确类型或先完成类型收窄，并清理未使用的变量和导入。
-
-### next.config 配置规范
-
-- 配置的路径不要写死绝对路径，必须使用 path.resolve(__dirname, ...)、import.meta.dirname 或 process.cwd() 动态拼接。
-
-### Hydration 问题防范
-
-1. 严禁在 JSX 渲染逻辑中直接使用 typeof window、Date.now()、Math.random() 等动态数据。**必须使用 'use client' 并配合 useEffect + useState 确保动态内容仅在客户端挂载后渲染**；同时严禁非法 HTML 嵌套（如 <p> 嵌套 <div>）。
-2. **禁止使用 head 标签**，优先使用 metadata，详见文档：https://nextjs.org/docs/app/api-reference/functions/generate-metadata
-   1. 三方 CSS、字体等资源可在 `globals.css` 中顶部通过 `@import` 引入或使用 next/font
-   2. preload, preconnect, dns-prefetch 通过 ReactDOM 的 preload、preconnect、dns-prefetch 方法引入
-   3. json-ld 可阅读 https://nextjs.org/docs/app/guides/json-ld
-
-## UI 设计与组件规范 (UI & Styling Standards)
-
-- 模板默认预装核心组件库 `shadcn/ui`，位于`src/components/ui/`目录下
-- Next.js 项目**必须默认**采用 shadcn/ui 组件、风格和规范，**除非用户指定用其他的组件和规范。**
+## 工程规范提醒
+- Node 包管理仅 pnpm；禁止 npm/yarn。
+- 严禁在 JSX 渲染中使用 typeof window / Date.now() / Math.random()（用 'use client' + useEffect/useState）。
+- 字体资源在 globals.css 顶部 `@import`（Google Fonts 用 CN 域 `fonts.googleapis.cn`），不用 head。
+- 修改任何代码前先读 AGENTS.md / DESIGN.md。

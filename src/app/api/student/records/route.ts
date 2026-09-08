@@ -1,0 +1,33 @@
+import { NextRequest, NextResponse } from "next/server";
+import { getStore } from "@/lib/db";
+
+export async function GET(request: NextRequest) {
+  const studentId = Number(request.nextUrl.searchParams.get("studentId") || "0");
+  const store = getStore();
+  if (!studentId) return NextResponse.json({ records: [] });
+  const rows = store.recordsByStudent(studentId);
+  const typeLabel: Record<string, string> = {
+    choice: "单选",
+    judge: "判断",
+    program: "编程",
+  };
+  const records = rows.map((r) => ({
+    id: r.id,
+    questionId: r.question_id,
+    questionTitle: r.title ?? "",
+    type: r.type,
+    typeLabel: typeLabel[r.type] ?? r.type,
+    result: r.result,
+    longResult:
+      r.result === "AC" || r.result === "correct"
+        ? "答对"
+        : ["WA", "TLE", "RE", "CE"].includes(r.result)
+          ? "未通过"
+          : "答错",
+    isCorrect: r.is_correct === 1,
+    createdAt: r.created_at,
+    difficulty: r.difficulty,
+    knowledge_point: r.knowledge_point,
+  }));
+  return NextResponse.json({ records });
+}

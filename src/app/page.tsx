@@ -1,35 +1,161 @@
-import type { Metadata } from 'next';
-import Image from 'next/image';
+"use client";
 
-export const metadata: Metadata = {
-  title: '扣子编程 - AI 开发伙伴',
-  description: '扣子编程，你的 AI 开发伙伴已就位',
-};
+import React, { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { saveStudent, loadStudent } from "@/lib/session";
 
-export default function Home() {
+interface ClassInfo {
+  id: number;
+  name: string;
+  students: { id: number; name: string }[];
+}
+
+export default function LoginPage() {
+  const router = useRouter();
+  const [classes, setClasses] = useState<ClassInfo[]>([]);
+  const [classId, setClassId] = useState<number | null>(null);
+  const [studentId, setStudentId] = useState<number | null>(null);
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (loadStudent()) {
+      router.replace("/student");
+      return;
+    }
+    fetch("/api/classes")
+      .then((r) => r.json())
+      .then((d) => {
+        setClasses(d.classes || []);
+        if (d.classes?.length) setClassId(d.classes[0].id);
+      });
+  }, [router]);
+
+  const cur = classes.find((c) => c.id === classId) || null;
+
+  async function login() {
+    setError("");
+    if (studentId === null) {
+      setError("先选一个名字吧～");
+      return;
+    }
+    setLoading(true);
+    try {
+      const r = await fetch("/api/auth/student-login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ studentId, password }),
+      });
+      const d = await r.json();
+      if (d.ok) {
+        saveStudent({
+          id: d.student.id,
+          name: d.student.name,
+          classId: d.student.classId,
+          className: d.student.className,
+        });
+        router.replace("/student");
+      } else {
+        setError(d.error || "登录失败");
+      }
+    } finally {
+      setLoading(false);
+    }
+  }
+
   return (
-    <div className="flex h-full items-center justify-center bg-background text-foreground transition-colors duration-300 dark:bg-background dark:text-foreground overflow-hidden min-h-screen">
-      {/* 主容器 */}
-      <main className="flex w-full h-full max-w-3xl flex-col items-center justify-center px-16 py-32 sm:items-center">
-        <div className="flex flex-col items-center justify-between gap-4">
-           <Image
-            src="https://lf-coze-web-cdn.coze.cn/obj/eden-cn/lm-lgvj/ljhwZthlaukjlkulzlp/coze-coding/icon/coze-coding.gif"
-            alt="扣子编程 Logo"
-            width={156}
-            height={130}
-          />
-          <div>
-            <div className="flex flex-col items-center gap-2 text-center sm:items-center sm:text-center">
-              <h1 className="max-w-xl text-base font-semibold leading-tight tracking-tight text-foreground dark:text-foreground">
-                应用开发中
-              </h1>
-              <p className="max-w-2xl text-sm leading-8 text-muted-foreground dark:text-muted-foreground">
-                请稍后，页面即将呈现
-              </p>
-            </div>
-          </div>
+    <main className="page-bg flex min-h-screen flex-col items-center justify-center px-4 py-10">
+      <div className="mb-8 text-center">
+        <div className="mb-2 inline-block rounded-2xl bg-white/90 px-5 py-2 text-4xl shadow-md">
+          🚀
         </div>
-      </main>
-    </div>
+        <h1 className="text-3xl font-black text-white drop-shadow md:text-4xl">
+          乐学编程 OJ
+        </h1>
+        <p className="mt-2 text-white/90">选上你的名字，一起闯关刷题吧！</p>
+      </div>
+
+      <div className="w-full max-w-2xl rounded-3xl bg-white/95 p-6 shadow-xl backdrop-blur md:p-8">
+        <label className="mb-2 block text-sm font-bold text-slate-600">
+          ① 选择你的班级
+        </label>
+        <div className="mb-5 flex flex-wrap gap-2">
+          {classes.map((c) => (
+            <button
+              key={c.id}
+              onClick={() => {
+                setClassId(c.id);
+                setStudentId(null);
+              }}
+              className={`rounded-xl px-4 py-2 text-sm font-bold transition ${
+                classId === c.id
+                  ? "bg-indigo-500 text-white shadow"
+                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+              }`}
+            >
+              {c.name}
+            </button>
+          ))}
+          {classes.length === 0 && (
+            <p className="text-sm text-slate-400">
+              还没有班级，请联系老师添加～
+            </p>
+          )}
+        </div>
+
+        <label className="mb-2 block text-sm font-bold text-slate-600">
+          ② 点一下，找到你的名字
+        </label>
+        <div className="mb-5 grid grid-cols-3 gap-2 sm:grid-cols-4">
+          {cur?.students.map((s) => (
+            <button
+              key={s.id}
+              onClick={() => setStudentId(s.id)}
+              className={`rounded-xl px-2 py-2.5 text-sm font-bold transition ${
+                studentId === s.id
+                  ? "bg-amber-400 text-white shadow ring-2 ring-amber-200"
+                  : "bg-slate-50 text-slate-700 hover:bg-amber-50"
+              }`}
+            >
+              {s.name}
+            </button>
+          ))}
+        </div>
+
+        <label className="mb-2 block text-sm font-bold text-slate-600">
+          ③ 输入你的密码
+        </label>
+        <input
+          type="password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && login()}
+          placeholder="请输入密码（老师会告诉你）"
+          className="mb-2 w-full rounded-xl border-2 border-slate-200 px-4 py-3 text-base outline-none focus:border-indigo-400"
+        />
+
+        {error && (
+          <p className="mb-2 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-600">
+            {error}
+          </p>
+        )}
+
+        <button
+          onClick={login}
+          disabled={loading || studentId === null}
+          className="mt-2 w-full rounded-2xl bg-gradient-to-r from-indigo-500 to-violet-500 py-3.5 text-lg font-black text-white shadow-lg transition hover:opacity-90 disabled:opacity-40"
+        >
+          {loading ? "登录中…" : "进入闯关 🎮"}
+        </button>
+
+        <button
+          onClick={() => router.push("/teacher/login")}
+          className="mt-4 w-full text-center text-sm text-slate-400 hover:text-slate-600"
+        >
+          我是老师，进入管理后台
+        </button>
+      </div>
+    </main>
   );
 }

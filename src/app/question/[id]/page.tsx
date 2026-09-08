@@ -1,0 +1,403 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import { useParams, useRouter } from "next/navigation";
+import { loadStudent } from "@/lib/session";
+import { DIFF_LABELS, LANG_LABELS } from "@/lib/constants";
+import { Markdown } from "@/components/markdown";
+import { CodeEditor } from "@/components/code-editor";
+import { AiTutor } from "@/components/ai-tutor";
+
+interface Q {
+  id: number;
+  type: string;
+  language: string;
+  knowledge_point: string;
+  difficulty: number;
+  title: string;
+  stem: string;
+  options: string[];
+  correctAnswer: string;
+  analysis: string;
+  test_cases: { input: string; output: string }[];
+  time_limit_ms: number;
+  memory_limit_mb: number;
+  solved: boolean;
+}
+
+const CELEB = ["🎉 太棒了！", "🌟 你就是小天才！", "🚀 又闯过一关！", "🌈 好厉害！"];
+
+export default function AnswerPage() {
+  const params = useParams<{ id: string }>();
+  const id = Number(params.id);
+  const router = useRouter();
+  const student = loadStudent();
+  const [q, setQ] = useState<Q | null>(null);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [correct, setCorrect] = useState<boolean | null>(null);
+  const [celeb, setCeleb] = useState("");
+  const [code, setCode] = useState("");
+  const [lang, setLang] = useState<"cpp" | "python">("cpp");
+  const [judging, setJudging] = useState(false);
+  const [judge, setJudge] = useState<{
+    raw: string;
+    correct: boolean;
+    message: string;
+    detail?: string;
+    timeUsedMs?: number;
+    showAnalysis: boolean;
+    analysis?: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!loadStudent()) {
+      router.replace("/");
+      return;
+    }
+    fetch(`/api/question?id=${id}&studentId=${loadStudent()!.id}`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.ok) setQ(d.question);
+        else router.replace("/student");
+      });
+  }, [id, router]);
+
+  if (!student) return null;
+  if (!q) return <div className="min-h-screen bg-slate-50 py-20 text-center">加载中…</div>;
+
+  const sid = student.id;
+  const qid = q.id;
+
+  const startTpl = (lang === "cpp"
+    ? `#include <iostream>\nusing namespace std;\n\nint main() {\n    // 在这里写你的代码\n    return 0;\n}`
+    : `# -*- coding: utf-8 -*-\n# 在这里写你的代码\n`);
+
+  function submitChoice(answer: string) {
+    if (correct !== null) return;
+    fetch("/api/question/choice", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ studentId: sid, questionId: qid, answer }),
+    })
+      .then((r) => r.json())
+      .then((d) => {
+        setChosen(answer);
+        setCorrect(d.correct);
+        if (d.correct) setCeleb(CELEB[Math.floor(Math.random() * CELEB.length)]);
+        setJudge({
+          raw: d.correct ? "AC" : "WA",
+          correct: d.correct,
+          message: d.correct ? "答对了！" : "再想想哦～",
+          analysis: d.analysis,
+          showAnalysis: true,
+        });
+      });
+  }
+
+  async function submitCode() {
+    if (judging) return;
+    setJudging(true);
+    setJudge(null);
+    try {
+      const r = await fetch("/api/question/program", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          studentId: sid,
+          questionId: qid,
+          code,
+          language: lang,
+        }),
+      });
+      const d = await r.json();
+      setJudge({
+        raw: d.status,
+        correct: d.correct,
+        message: d.message,
+        detail: d.detail,
+        timeUsedMs: d.timeUsedMs,
+        showAnalysis: !d.correct,
+      });
+      if (d.correct) setCeleb(CELEB[Math.floor(Math.random() * CELEB.length)]);
+    } finally {
+      setJudging(false);
+    }
+  }
+
+  return (
+    <main className="min-h-screen bg-slate-50 pb-24">
+      <header className="sticky top-0 z-30 bg-white/90 px-5 py-3 shadow-sm backdrop-blur">
+        <div className="mx-auto flex max-w-5xl items-center justify-between">
+          <button
+            onClick={() => router.push("/student")}
+            className="text-sm font-bold text-slate-500 hover:text-indigo-500"
+          >
+            ← 返回题库
+          </button>
+          <div className="flex items-center gap-2">
+            <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold text-slate-600">
+              {q.knowledge_point}
+            </span>
+            <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-600">
+              {DIFF_LABELS[q.difficulty]}
+            </span>
+          </div>
+        </div>
+      </header>
+
+      <div className="mx-auto max-w-5xl px-5 py-6">
+        <div className="mb-4 flex items-center gap-2">
+          <span className="text-2xl">📖</span>
+          <h1 className="text-xl font-black text-slate-800">{q.title}</h1>
+        </div>
+
+        <div className="space-y-4">
+          <div className="rounded-2xl bg-white p-5 shadow-sm">
+            <Markdown source={q.stem} />
+          </div>
+
+          {q.type === "choice" || q.type === "judge" ? (
+            <div>
+              <div className="grid gap-2 sm:max-w-xl">
+                {q.type === "choice" &&
+                  q.options.map((opt, i) => {
+                    const letter = "ABCD"[i];
+                    return (
+                      <button
+                        key={i}
+                        onClick={() => submitChoice(letter)}
+                        disabled={correct !== null}
+                        className={`flex items-start gap-3 rounded-xl border-2 px-4 py-3 text-left transition disabled:cursor-default ${
+                          correct !== null
+                            ? chosen === letter
+                              ? correct
+                                ? "border-emerald-400 bg-emerald-50"
+                                : "border-rose-400 bg-rose-50"
+                              : "border-slate-100 bg-slate-50 opacity-60"
+                            : "border-slate-200 bg-white hover:border-indigo-400"
+                        }`}
+                      >
+                        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-indigo-100 font-black text-indigo-600">
+                          {letter}
+                        </span>
+                        <span className="text-slate-700">{opt}</span>
+                      </button>
+                    );
+                  })}
+                {q.type === "judge" &&
+                  ["true", "false"].map((v) => (
+                    <button
+                      key={v}
+                      onClick={() => submitChoice(v)}
+                      disabled={correct !== null}
+                      className={`rounded-xl border-2 px-4 py-3 text-lg font-bold transition disabled:cursor-default ${
+                        correct !== null
+                          ? chosen === v
+                            ? correct
+                              ? "border-emerald-400 bg-emerald-50"
+                              : "border-rose-400 bg-rose-50"
+                            : "border-slate-100 bg-slate-50 opacity-60"
+                          : "border-slate-200 bg-white hover:border-indigo-400"
+                      }`}
+                    >
+                      {v === "true" ? "✅ 对" : "❌ 错"}
+                    </button>
+                  ))}
+              </div>
+            </div>
+          ) : (
+            <div>
+              <div className="mb-3 grid gap-4 md:grid-cols-2">
+                <div className="rounded-2xl bg-white p-4 shadow-sm">
+                  <p className="mb-1 text-sm font-black text-slate-700">输入格式</p>
+                  <p className="text-sm text-slate-500">
+                    从键盘读入一行数据，具体看题面～
+                  </p>
+                </div>
+                <div className="rounded-2xl bg-white p-4 shadow-sm">
+                  <p className="mb-1 text-sm font-black text-slate-700">限制</p>
+                  <p className="text-sm text-slate-500">
+                    时间 {q.time_limit_ms / 1000}s · 内存 {q.memory_limit_mb}MB
+                  </p>
+                </div>
+              </div>
+
+              <div className="mb-3 rounded-2xl bg-white p-4 shadow-sm">
+                <p className="mb-2 text-sm font-black text-slate-700">📌 样例</p>
+                <div className="space-y-2">
+                  {q.test_cases.map((tc, i) => (
+                    <div key={i} className="grid gap-2 text-sm sm:grid-cols-2">
+                      <div className="rounded-lg bg-slate-100 p-2">
+                        <span className="text-xs font-bold text-slate-400">
+                          输入{i + 1}
+                        </span>
+                        <pre className="mt-1 whitespace-pre-wrap text-slate-700">
+                          {tc.input || "(空)"}
+                        </pre>
+                      </div>
+                      <div className="rounded-lg bg-slate-100 p-2">
+                        <span className="text-xs font-bold text-slate-400">
+                          输出{i + 1}
+                        </span>
+                        <pre className="mt-1 whitespace-pre-wrap text-emerald-700">
+                          {tc.output}
+                        </pre>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="mb-3 flex items-center gap-2">
+                <span className="text-sm font-bold text-slate-600">
+                  选择语言
+                </span>
+                <button
+                  onClick={() => setLang("cpp")}
+                  className={`rounded-lg px-3 py-1.5 text-sm font-bold ${
+                    lang === "cpp"
+                      ? "bg-sky-500 text-white"
+                      : "bg-slate-100 text-slate-600"
+                  }`}
+                >
+                  C++
+                </button>
+                <button
+                  onClick={() => setLang("python")}
+                  className={`rounded-lg px-3 py-1.5 text-sm font-bold ${
+                    lang === "python"
+                      ? "bg-emerald-500 text-white"
+                      : "bg-slate-100 text-slate-600"
+                  }`}
+                >
+                  Python
+                </button>
+                <span className="ml-auto text-xs text-slate-400">
+                  {code ? `${code.length} 字符` : ""}
+                </span>
+              </div>
+
+              <div className="h-72 overflow-hidden rounded-2xl shadow-sm">
+                <CodeEditor
+                  value={code || startTpl}
+                  onChange={(v) => setCode(v)}
+                  language={lang}
+                />
+              </div>
+
+              <button
+                onClick={submitCode}
+                disabled={judging}
+                className="mt-3 w-full rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 py-3.5 text-lg font-black text-white shadow-lg transition hover:opacity-90 disabled:opacity-50"
+              >
+                {judging ? "判题中…请稍候 🤖" : "🚀 提交运行"}
+              </button>
+            </div>
+          )}
+        </div>
+
+        {judge && judge.showAnalysis && (
+          <div
+            className={`mt-5 rounded-2xl border-2 p-4 ${
+              judge.correct
+                ? "border-emerald-200 bg-emerald-50"
+                : "border-amber-200 bg-amber-50"
+            }`}
+          >
+            <p className="font-bold text-slate-800">
+              {judge.correct ? celeb + "解析来啦！" : "📖 解析"}
+            </p>
+            <p className="mt-1 whitespace-pre-wrap text-slate-700">
+              {q.type === "program"
+                ? judge.correct
+                  ? "全部测试用例都通过啦，可以把这道题加入收藏慢慢复习～"
+                  : "别灰心，先看看下面的判题结果，再用助教求助一下～"
+                : judge.analysis}
+            </p>
+          </div>
+        )}
+
+        {judge && q.type === "program" && judge.detail && (
+          <div className="mt-3 overflow-hidden rounded-2xl bg-slate-950 p-4 text-sm text-slate-200 shadow-sm">
+            <p className="mb-2 font-bold text-slate-300">判题详情</p>
+            <pre className="whitespace-pre-wrap">{judge.detail}</pre>
+          </div>
+        )}
+
+        {q.type === "program" && (
+          <div className="mt-5 rounded-2xl bg-white p-4 shadow-sm">
+            <div className="flex items-center justify-between">
+              <p className="text-sm font-black text-slate-700">判题结果</p>
+              <p className="text-xs text-slate-400">
+                剩余提交不限次数，错了再试试！
+              </p>
+            </div>
+            {!judge ? (
+              <p className="mt-2 text-sm text-slate-400">
+                {judging ? "正在运行你的代码…" : "提交后在这里查看结果"}
+              </p>
+            ) : (
+              <JudgeResult judge={judge} />
+            )}
+          </div>
+        )}
+      </div>
+
+      <AiTutor
+        studentId={student.id}
+        questionId={q.id}
+        judgeResult={
+          q.type === "program" && judge && !judge.correct ? judge.raw : undefined
+        }
+        judgeDetail={q.type === "program" && judge ? judge.detail : undefined}
+      />
+    </main>
+  );
+}
+
+const dmap: Record<string, string> = {
+  AC: "AC",
+  WA: "WA",
+  TLE: "TLE",
+  RE: "RE",
+  CE: "编译错误",
+  correct: "正确",
+  wrong: "错误",
+};
+
+function JudgeResult({ judge }: { judge: any }) {
+  const status = dmap[judge.raw] ?? judge.raw;
+  const color =
+    status === "AC"
+      ? "text-emerald-500"
+      : status === "编译错误"
+        ? "text-rose-500"
+        : status === "TLE"
+          ? "text-orange-500"
+          : status === "RE"
+            ? "text-fuchsia-500"
+            : "text-amber-500";
+  const label =
+    status === "AC"
+      ? "AC ✅ 全部通过"
+      : status === "编译错误"
+        ? "编译错误 (CE)"
+        : status === "TLE"
+          ? "超出时间 (TLE)"
+          : status === "RE"
+            ? "运行错误 (RE)"
+            : status === "WA"
+              ? "答案错误 (WA)"
+              : status;
+  return (
+    <div className="mt-2 flex items-center gap-3">
+      <span className={`text-lg font-black ${color}`}>{label}</span>
+      {judge.timeUsedMs !== undefined && (
+        <span className="text-xs text-slate-400">用时 {judge.timeUsedMs}ms</span>
+      )}
+      {status === "RE" && judge.detail && (
+        <span className="truncate text-xs text-slate-400">运行出错</span>
+      )}
+    </div>
+  );
+}

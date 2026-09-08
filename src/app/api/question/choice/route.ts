@@ -1,0 +1,39 @@
+import { NextRequest, NextResponse } from "next/server";
+import { getStore } from "@/lib/db";
+
+/** 选择/判断通用判分：answer ∈ 正确集合则对。 */
+export async function POST(request: NextRequest) {
+  const { studentId, questionId, answer } = await request.json();
+  if (!studentId || !questionId || answer === undefined) {
+    return NextResponse.json({ ok: false, error: "参数不完整" });
+  }
+  const store = getStore();
+  const q = store.getQuestion(Number(questionId));
+  if (!q) return NextResponse.json({ ok: false, error: "题目不存在" });
+  if (q.type !== "choice" && q.type !== "judge") {
+    return NextResponse.json({ ok: false, error: "题型不支持" });
+  }
+
+  const given = String(answer).trim().toUpperCase();
+  const expected = q.answer.toUpperCase();
+  const isCorrect = given === expected;
+
+  const result = isCorrect ? "correct" : "wrong";
+  store.addRecord({
+    student_id: Number(studentId),
+    question_id: Number(questionId),
+    type: q.type,
+    submitted: String(answer),
+    result,
+    is_correct: isCorrect ? 1 : 0,
+  });
+  store.bumpQuestion(Number(questionId), isCorrect);
+
+  return NextResponse.json({
+    ok: true,
+    correct: isCorrect,
+    correctAnswer: q.answer,
+    analysis: q.analysis,
+    status: isCorrect ? "AC" : "WA",
+  });
+}
