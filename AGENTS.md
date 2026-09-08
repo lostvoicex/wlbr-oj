@@ -8,8 +8,9 @@
 ## 技术栈
 - Next.js 16 (App Router) / React 19 / TypeScript 5 / Tailwind CSS 4 / shadcn-ui 风格。
 - 数据库：**PostgreSQL**（平台托管 Supabase Postgres，`node-postgres` 异步连接池）。连接信息（`PGDATABASE_URL` / `PG*` 或 `COZE_SUPABASE_*`）通过 `coze_workload_identity` 注入，见 `src/lib/db.ts`（单例 `getStore`）。运行时幂等建表（`CREATE TABLE IF NOT EXISTS`）+ 首次 getStore 播种。连接强制 `ssl:{rejectUnauthorized:false}`、`keepAlive:true`、`connectionTimeoutMillis:8000`。
-- 判题沙箱：`src/lib/judge.ts`，子进程 + g++/python3，超时/资源限制，预留 Docker 判题机替换接口。
-- LLM：`src/lib/llm.ts` 统一封装。优先读环境变量 `LLM_BASE_URL/LLM_API_KEY/LLM_MODEL` 走 OpenAI 兼容接口；未配置时回退平台 SDK（SDK 需从请求头转发鉴权，见 `src/lib/forward.ts`）。`isLLMConfigured()` 判读可用性。
+- 判题沙箱：`src/lib/judge.ts`，Node 直接 spawn 独立进程组（setsid 整组回收）、自己计时自己 kill；g++ 编译 C++、python3 运行 Python。超时杀整组判 TLE、非零退出/信号判 RE、编译/语法错误判 CE；各状态返回真实 timeUsedMs。Python 运行前先 `py_compile` 语法预检，SyntaxError 翻译为少儿化中文并保留行号。预留 Docker 判题机替换接口（`judge-docker.ts`）。
+- 生产模式：`src/server.ts` 以 `NODE_ENV === 'production'` 判断 dev/prod（不再用 COZE_PROJECT_ENV）；`scripts/start.sh` 启动时强制 `NODE_ENV=production`，避免生产误跑 turbopack dev/HMR 导致周期性崩溃。另有 `src/app/global-error.tsx` 根错误边界兜底。
+- LLM：`src/lib/llm.ts` 统一封装。优先读环境变量 `LLM_BASE_URL/LLM_API_KEY/LLM_MODEL` 走 OpenAI 兼容接口；未配置时回退平台 SDK（SDK 需从请求头转发鉴权，见 `src/lib/forward.ts`）。`isLLMConfigured()` 判读可用性；`probeLLM()` 轻量真实探测（发 ping 请求），`LlmError` 归一化上游错误（kind=billing 欠费402 / unavailable 未配置 / other）；`/api/teacher/llm-status` 返回 available/billingIssue 供老师端红字预警；`/api/tutor` 捕获 LlmError 返回结构化友好文案而非裸 500。
 
 ## 目录结构
 ```

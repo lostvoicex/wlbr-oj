@@ -41,8 +41,33 @@ export default function AnswerPage() {
   const [loadErr, setLoadErr] = useState("");
   const [retryTick, setRetryTick] = useState(0);
   const [code, setCode] = useState("");
-  const [lang, setLang] = useState<"cpp" | "python">("cpp");
+  const [lang, setLangState] = useState<"cpp" | "python">("cpp");
   const [judging, setJudging] = useState(false);
+
+  // 语言选择持久化：进编程题时恢复上次选择，避免 Python 代码被当 C++ 编译
+  useEffect(() => {
+    if (q?.type !== "program") return;
+    try {
+      const saved = window.localStorage.getItem("oj_lang");
+      if ((saved === "python" || saved === "cpp") &&
+          (q.language === "both" || q.language === saved)) {
+        setLangState(saved);
+      }
+    } catch {
+      /* localStorage 不可用时忽略 */
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q?.id, q?.type, q?.language]);
+
+  function setLang(l: "cpp" | "python") {
+    setLangState(l);
+    try {
+      window.localStorage.setItem("oj_lang", l);
+    } catch {
+      /* ignore */
+    }
+  }
+
   const [judge, setJudge] = useState<{
     raw: string;
     correct: boolean;

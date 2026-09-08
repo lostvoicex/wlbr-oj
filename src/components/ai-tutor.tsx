@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useEffect } from "react";
+import { api } from "@/lib/client";
 
 const LEVEL_LABEL = ["拆题", "思路方向", "伪代码", "代码骨架"];
 const LEVEL_DESC = [
@@ -40,9 +41,9 @@ export function AiTutor({
     setOpen(true);
     if (!startedRef.current) {
       try {
-        const r = await fetch(
+        const r = await api<{ level?: number }>(
           `/api/tutor/state?studentId=${studentId}&questionId=${questionId}`,
-        ).then((d) => d.json());
+        );
         setLevel(r.level ?? 0);
         startedRef.current = true;
       } catch {
@@ -58,7 +59,12 @@ export function AiTutor({
     setInput("");
     setLoading(true);
     try {
-      const r = await fetch("/api/tutor", {
+      const d = await api<{
+        ok?: boolean;
+        reply?: string;
+        level?: number;
+        done?: boolean;
+      }>("/api/tutor", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -69,15 +75,16 @@ export function AiTutor({
           judgeDetail,
         }),
       });
-      const d = await r.json();
-      setLevel(d.level ?? 0);
+      if (typeof d.level === "number") setLevel(d.level);
       if (d.done) setDone(true);
-      setMsgs((m) => [...m, { role: "a", text: d.reply || "（暂时没想好怎么回答）" }]);
-    } catch {
       setMsgs((m) => [
         ...m,
-        { role: "a", text: "哎呀，助教开小差了，再试一次吧～" },
+        { role: "a", text: d.reply || "（暂时没想好怎么回答）" },
       ]);
+    } catch (e: unknown) {
+      const msg =
+        e instanceof Error ? e.message : "哎呀，助教开小差了，再试一次吧～";
+      setMsgs((m) => [...m, { role: "a", text: msg }]);
     } finally {
       setLoading(false);
     }

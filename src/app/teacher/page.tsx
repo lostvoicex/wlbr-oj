@@ -252,9 +252,20 @@ function GenTab() {
         <div className="mb-2 flex items-center justify-between">
           <h3 className="font-black text-slate-800">🤖 AI 出题引擎</h3>
           <span className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-500">
-            {status ? `${status.mode === "openai-compat" ? "已配置 LLM" : "平台默认模型"} · ${status.model}` : "检测中…"}
+            {status === null
+              ? "检测中…"
+              : status.available === false
+                ? "AI 不可用"
+                : `${status.mode === "openai-compat" ? "已配置 LLM" : "平台默认模型"} · ${status.model}`}
           </span>
         </div>
+
+        {status && status.available === false && (
+          <div className="mb-4 rounded-xl border-2 border-rose-200 bg-rose-50 px-4 py-3 text-sm font-bold text-rose-600">
+            ⚠️ AI 助手当前不可用（{status.billingIssue ? "欠费或额度已用完" : "未配置或无法连接"}），请
+            {status.billingIssue ? "充值或" : ""}联系管理员检查 AI 配置后再出题。
+          </div>
+        )}
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <label className="mb-1 block text-xs font-bold text-slate-500">知识点</label>
@@ -311,7 +322,7 @@ function GenTab() {
         </p>
         <button
           onClick={generate}
-          disabled={running}
+          disabled={running || (status !== null && status.available === false)}
           className="mt-3 w-full rounded-xl bg-slate-900 py-3 font-black text-white hover:opacity-90 disabled:opacity-50"
         >
           {running ? "🤖 正在生成并验证，请稍候…" : "🚀 开始智能出题"}

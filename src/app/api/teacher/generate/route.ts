@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { generateQuestions } from "@/lib/generator";
 import { getForwardHeaders } from "@/lib/forward";
+import { LlmError } from "@/lib/llm";
 import { requireTeacher } from "../classes/route";
 
 export async function POST(request: NextRequest) {
@@ -26,6 +27,22 @@ export async function POST(request: NextRequest) {
       failureCount: result.failures.length,
     });
   } catch (e) {
+    if (e instanceof LlmError) {
+      if (e.kind === "billing") {
+        return NextResponse.json({
+          ok: false,
+          code: "LLM_BILLING",
+          error: "AI 助手当前不可用（欠费或额度已用完），请充值或检查 LLM 配置后再出题。",
+        });
+      }
+      if (e.kind === "unavailable") {
+        return NextResponse.json({
+          ok: false,
+          code: "LLM_UNAVAILABLE",
+          error: "AI 助手未配置或暂时连不上，请检查 LLM_BASE_URL / LLM_API_KEY 或平台 AI 配置。",
+        });
+      }
+    }
     return NextResponse.json({
       ok: false,
       error: (e as Error).message.slice(0, 500),
