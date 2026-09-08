@@ -981,6 +981,204 @@ class Store {
     return out;
   }
 
+  /* ---------- 管理员全局看板（只读，查全库，不带 teacher_id 过滤） ---------- */
+  async adminOverview(): Promise<any> {
+    await this.ensure();
+    const [teacher, cls, stu, q, sub] = await Promise.all([
+      this.pool.query(`SELECT COUNT(*)::int c FROM teachers`),
+      this.pool.query(`SELECT COUNT(*)::int c FROM classes`),
+      this.pool.query(`SELECT COUNT(*)::int c FROM students`),
+      this.pool.query(`SELECT COUNT(*)::int c FROM questions WHERE status='active'`),
+      this.pool.query(`SELECT COUNT(*)::int c FROM submissions`),
+    ]);
+    const [activeToday, activeWeek] = await Promise.all([
+      this.pool.query(
+        `SELECT COUNT(DISTINCT student_id)::int c FROM submissions WHERE created_at >= now()::date`,
+      ),
+      this.pool.query(
+        `SELECT COUNT(DISTINCT student_id)::int c FROM submissions
+         WHERE created_at >= now() - interval '7 days'`,
+      ),
+    ]);
+    return {
+      teacherCount: num(teacher.rows[0].c),
+      classCount: num(cls.rows[0].c),
+      studentCount: num(stu.rows[0].c),
+      questionCount: num(q.rows[0].c),
+      totalSubmissions: num(sub.rows[0].c),
+      activeToday: num(activeToday.rows[0].c),
+      activeWeek: num(activeWeek.rows[0].c),
+    };
+  }
+
+  async adminTeacherRoster(): Promise<any[]> {
+    await this.ensure();
+    const r = await this.pool.query(
+      `SELECT t.id, t.username, t.name, t.active,
+              (SELECT COUNT(*)::int FROM classes c WHERE c.teacher_id=t.id) AS class_count,
+              (SELECT COUNT(*)::int FROM students s JOIN classes c ON c.teacher_id=t.id AND s.class_id=c.id) AS student_count,
+              (SELECT COUNT(*)::int FROM questions q WHERE q.teacher_id=t.id AND q.status='active') AS question_count,
+              (SELECT MAX(created_at)::text FROM questions q WHERE q.teacher_id=t.id) AS last_question_at,
+              (SELECT MAX(sub.created_at)::text FROM submissions sub
+                 JOIN questions q2 ON q2.id=sub.question_id
+                 WHERE q2.teacher_id=t.id) AS last_activity_at
+       FROM teachers t ORDER BY t.id ASC`,
+    );
+    return r.rows.map((row) => ({
+      id: num(row.id),
+      username: str(row.username),
+      name: str(row.name),
+      active: !!row.active,
+      classCount: num(row.class_count),
+      studentCount: num(row.student_count),
+      questionCount: num(row.question_count),
+      lastQuestionAt: row.last_question_at ? String(row.last_question_at) : null,
+      lastActivityAt: row.last_activity_at ? String(row.last_activity_at) : null,
+    }));
+  }
+
+  async adminTeacherDetail(teacherId: number): Promise<any | null> {
+    await this.ensure();
+    const teacher = await this.getTeacher(teacherId);
+    if (!teacher) return null;
+    const clsR = await this.pool.query(
+      `SELECT c.id, c.name, c.code,
+              (SELECT COUNT(*)::int FROM students s WHERE s.class_id=c.id) AS student_count
+       FROM classes c WHERE c.teacher_id=$1 ORDER BY c.id ASC`,
+      [teacherId],
+    );
+    const classes = [];
+    for (const c of clsR.rows) {
+      const stats = await this.classStats(num(c.id));
+      classes.push({ id: num(c.id), name: str(c.name), code: c.code ? str(c.code) : null, studentCount: num(c.student_count), stats });
+    }
+    const qR = await this.pool.query(
+      `SELECT id, title, type, language, difficulty, knowledge_point, created_at
+       FROM questions WHERE teacher_id=$1 AND status='active' ORDER BY id ASC`,
+      [teacherId],
+    );
+    return {
+      teacher: { id: teacher.id, name: teacher.name, username: teacher.username, active: !!teacher.active },
+      classes,
+      questions: qR.rows.map((row) => ({
+        id: num(row.id),
+        title: str(row.title),
+        type: str(row.type),
+        language: str(row.language),
+        difficulty: num(row.difficulty),
+        knowledge_point: str(row.knowledge_point),
+        createdAt: String(row.created_at),
+      })),
+    };
+  }
+
+  async adminQuestionsGrid(): Promise<any[]> {
+    await this.ensure();
+    const qR = await this.pool.query(
+      `SELECT q.id, q.title, q.type, q.language, q.difficulty, q.knowledge_point, q.created_at,
+              t.id AS teacher_id, t.name AS teacher_name,
+              q.submit_count, q.correct_count
+       FROM questions q LEFT JOIN teachers t ON t.id=q.teacher_id
+       WHERE q.status='active' ORDER BY q.id ASC`,
+    );
+    const clsR = await this.pool.query(
+      `SELECT c.id, c.name, c.teacher_id,
+              (SELECT COUNT(*)::int FROM students s WHERE s.class_id=c.id) AS student_count
+       FROM classes c ORDER BY c.id ASC`,
+    );
+    const classes = new Map<number, { id: number; name: string; teacherId: number | null; studentCount: number }>();
+    for (const c of clsR.rows) {
+      classes.set(num(c.id), {
+        id: num(c.id),
+        name: str(c.name),
+        teacherId: c.teacher_id != null ? num(c.teacher_id) : null,
+        studentCount: num(c.student_count),
+      });
+    }
+    const aggR = await this.pool.query(
+      `SELECT s.class_id AS class_id, r.question_id AS question_id,
+              COUNT(DISTINCT r.student_id)::int AS attempted,
+              COUNT(*)::int AS tries,
+              COALESCE(SUM(r.is_correct),0)::int AS correct
+       FROM submissions r JOIN students s ON s.id=r.student_id
+       GROUP BY s.class_id, r.question_id`,
+    );
+    const byQ = new Map<number, any[]>();
+    for (const row of aggR.rows) {
+      const qid = num(row.question_id);
+      const list = byQ.get(qid) || [];
+      list.push({
+        classId: num(row.class_id),
+        attempted: num(row.attempted),
+        tries: num(row.tries),
+        correct: num(row.correct),
+      });
+      byQ.set(qid, list);
+    }
+    return qR.rows.map((row) => {
+      const qid = num(row.id);
+      const classRows = (byQ.get(qid) || [])
+        .map((c) => {
+          const cls = classes.get(c.classId);
+          if (!cls) return null;
+          const accuracy = c.tries ? Math.round((c.correct / c.tries) * 100) : 0;
+          const coverage = cls.studentCount
+            ? Math.round((c.attempted / cls.studentCount) * 100)
+            : 0;
+          return {
+            classId: cls.id,
+            className: cls.name,
+            studentCount: cls.studentCount,
+            attempted: c.attempted,
+            coverage,
+            accuracy,
+          };
+        })
+        .filter(Boolean);
+      return {
+        id: qid,
+        title: str(row.title),
+        type: str(row.type),
+        language: str(row.language),
+        difficulty: num(row.difficulty),
+        knowledge_point: str(row.knowledge_point),
+        createdAt: String(row.created_at),
+        teacherId: row.teacher_id != null ? num(row.teacher_id) : null,
+        teacherName: row.teacher_name ? str(row.teacher_name) : "未归属",
+        submitCount: num(row.submit_count),
+        correctCount: num(row.correct_count),
+        overallAccuracy: row.submit_count ? Math.round((num(row.correct_count) / num(row.submit_count)) * 100) : 0,
+        classes: classRows,
+      };
+    });
+  }
+
+  /** 管理员班级下钻：只读查看某班完整做题情况（复用 classStats 口径） */
+  async adminClassOverview(classId: number): Promise<any | null> {
+    await this.ensure();
+    const className = await this.getClassName(classId);
+    if (!className) return null;
+    const students = await this.classStats(classId);
+    const allR = await this.pool.query(
+      `SELECT COUNT(*)::int AS t, COALESCE(SUM(is_correct),0)::int AS c
+       FROM submissions r JOIN students s ON s.id=r.student_id WHERE s.class_id=$1`,
+      [classId],
+    );
+    const solved = students.filter((s) => s.totalProblem > 0).length;
+    return {
+      className,
+      students,
+      summary: {
+        total: students.length,
+        allSolved: solved,
+        solvedStudents: students.filter((s) => s.accuracy >= 60).length,
+        overallAccuracy: allR.rows[0].t
+          ? Math.round((num(allR.rows[0].c) / num(allR.rows[0].t)) * 100)
+          : 0,
+      },
+    };
+  }
+
   raw(): never {
     throw new Error(
       "raw sqlite API 已废弃：请改用异步方法（getStore().xxx() 并 await）。",
