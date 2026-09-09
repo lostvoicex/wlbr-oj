@@ -29,7 +29,9 @@
 - `LLM_MODEL` — 模型名（如 `deepseek-ai/DeepSeek-V4-Flash`）
 
 **可选：**
-- `TEACHER_PASSWORD` — 管理员初始密码（缺省 `admin123`；登录后建议改掉）
+- `ADMIN_PASSWORD` — 管理员初始密码（缺省 `admin123`；仅首次播种生效，登录后请修改）
+- `DEMO_TEACHER_PASSWORD` — 演示教师 demo 的初始密码（缺省 `demo123`）
+- `APP_PORT` — 宿主机对外端口（docker compose 方式，缺省 `8080`）
 - `DEPLOY_RUN_PORT` / `PORT` — 服务监听端口（平台会注入 `PORT` 时无需设置）
 - `NODE_ENV=production`（Dockerfile 已固定）
 
@@ -40,19 +42,35 @@
 
 ## 三、推荐平台与部署命令
 
-### 方案 A：任意支持 Docker 的云服务器（最稳，推荐生产）
+### 方案 0：一键 Docker Compose（最省事，自带 Postgres，推荐首次部署）
+仓库已提供 `docker-compose.yml` + `.env.example` + `deploy.sh`。在一台装了 Docker 的 Linux 服务器上：
+```bash
+# 1) 配置环境变量（填 LLM_API_KEY 和数据库密码）
+cp .env.example .env
+vi .env
+
+# 2) 一键构建 + 启动 + 健康探活
+bash deploy.sh
+# 或手动： docker compose up -d --build
+```
+完成后访问 `http://<服务器IP>:8080`。数据库数据持久化在 Docker 卷 `oj_pgdata`，重启不丢数据。
+> 用外部托管数据库（Supabase/RDS）时：在 `.env` 里填 `PGDATABASE_URL=...`，并把 `docker-compose.yml` 里的 `db` 服务整段注释/删除即可。
+
+### 方案 A：单容器 + 外部数据库（已自备 Postgres）
 ```bash
 # 1) 构建镜像
 docker build -t wlbr-oj .
 
-# 2) 运行（端口按需映射；外部用 N 端口访问 → 容器 3000）
-docker run -d --name wlbr-oj --restart unless-stopped -p 80:3000 \
-  -e PGDATABASE_URL="postgres://..." \
-  -e LLM_BASE_URL="..." -e LLM_API_KEY="..." -e LLM_MODEL="..." \
-  -e TEACHER_PASSWORD="强密码" \
+# 2) 运行（-p 宿主端口:容器端口；容器内服务读 PORT，默认 3000）
+docker run -d --name wlbr-oj --restart unless-stopped -p 8080:3000 \
+  -e PGDATABASE_URL="postgres://user:pass@host:5432/dbname?sslmode=require" \
+  -e LLM_BASE_URL="https://api.deepseek.com/v1" \
+  -e LLM_API_KEY="sk-xxx" \
+  -e LLM_MODEL="deepseek-chat" \
+  -e ADMIN_PASSWORD="改成强密码" \
   wlbr-oj
 ```
-*r名取 `.coze` 配置无关，服务端读 `DEPLOY_RUN_PORT || PORT || 5000`，容器内 3000 或直接默认 5000 均可，`-p` 把宿主端口映射过去即可。*
+*端口说明：服务端读 `DEPLOY_RUN_PORT || PORT || 5000`，Dockerfile 内固定 `PORT=3000`，用 `-p 宿主端口:3000` 映射即可。*
 
 ### 方案 B：Railway / Render / Fly.io（托管 Docker）
 - 直接把本仓库连到平台，平台检测到 `Dockerfile` 自动构建。
@@ -74,7 +92,7 @@ docker run -d --name wlbr-oj --restart unless-stopped -p 80:3000 \
 - [ ] `GET /api/classes?code=224722` → 返回演示班与 4 名学生（数据库已播种）
 - [ ] 编程题提交 **AC**（验证判题沙箱 g++/python3 可用）
 - [ ] 学生做题计分、班级统计、管理员看板数据真实
-- [ ] 健康检查：`dockek ps` 显示 healthy
+- [ ] 健康检查：`docker compose ps`（或 `docker ps`）显示 running / healthy
 
 > 首次启动会自动建表并播种：管理员 `admin`、演示教师 `demo`、演示班「启蒙一班 · 演示班」与 4 道样例题，开箱即有数据可看。
 
