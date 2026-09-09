@@ -26,6 +26,7 @@ interface Q {
   time_limit_ms: number;
   memory_limit_mb: number;
   solved: boolean;
+  exam_ref?: string;
 }
 
 const CELEB = ["🎉 太棒了！", "🌟 你就是小天才！", "🚀 又闯过一关！", "🌈 好厉害！"];
@@ -118,9 +119,9 @@ export default function AnswerPage() {
   const sid = student.id;
   const qid = q.id;
 
-  const startTpl = (lang === "cpp"
-    ? `#include <iostream>\nusing namespace std;\n\nint main() {\n    // 在这里写你的代码\n    return 0;\n}`
-    : `# -*- coding: utf-8 -*-\n# 在这里写你的代码\n`);
+  const startTpl = lang === "cpp"
+    ? "" // C++ 不预置任何模板，学生从零写
+    : `# -*- coding: utf-8 -*-\n# 在这里写你的代码\n`;
 
   async function submitChoice(answer: string) {
     if (correct !== null) return;
@@ -230,6 +231,11 @@ export default function AnswerPage() {
         </div>
 
         <div className="space-y-4">
+          {q.exam_ref ? (
+            <div className="rounded-2xl bg-orange-50 px-4 py-2 text-xs font-semibold text-orange-600">
+              🏅 {q.exam_ref}
+            </div>
+          ) : null}
           <div className="rounded-2xl bg-white p-5 shadow-sm">
             <Markdown source={q.stem} />
           </div>

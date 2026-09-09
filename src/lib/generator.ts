@@ -14,6 +14,10 @@ export interface GenOptions {
   language: "cpp" | "python" | "both";
   teacherId: number;
   headers?: Record<string, string>;
+  /** 对标考级体系：none/gesp-cpp/gesp-python/cle-cpp */
+  examSys?: string;
+  /** 考级级别 1-8 */
+  examLevel?: number;
   /** 可选：实时进度日志回调（用于 SSE 流式展示验题过程） */
   onProgress?: GenProgress;
 }
@@ -28,6 +32,9 @@ interface QuestionResult {
   type: GenType;
   title: string;
   reason?: string;
+  difficulty?: number;
+  language?: string;
+  exam_ref?: string;
 }
 
 /** 出题流水线实时日志：level=info 过程 / ok 通过入库 / fail 打回重生 / done 汇总 */
@@ -61,6 +68,51 @@ const DIFF_RULES = [
   "难度4=嵌套循环、字符串处理、枚举模拟",
   "难度5=排序查找、计数统计、简单递归",
 ];
+
+// ---------- 对标考级（GESP / CLE） ----------
+const EXAM_INFO: Record<
+  string,
+  { cn: string; year: string; desc: string }
+> = {
+  "gesp-cpp": {
+    cn: "GESP C++",
+    year: "GESP（CCF 编程能力等级认证）自 2023 年起开考，C++ 共 1-8 级",
+    desc: "一级：顺序结构、变量、输入输出、算术运算；二级：在乙上增加 if 分支与单层循环；三级：增加数组/列表遍历与查找、简单函数；四级：嵌套循环、字符串处理、枚举模拟；五级：排序、计数统计、较复杂模拟；六级及以上：递归、更复杂算法",
+  },
+  "gesp-python": {
+    cn: "GESP Python",
+    year: "GESP（CCF 编程能力等级认证）自 2023 年起开考，Python 共 1-8 级",
+    desc: "一级：顺序结构、变量、输入输出、算术运算；二级：if 分支与单层循环；三级：列表遍历与简单函数；四级：嵌套循环、字符串处理；五级：排序、计数统计；六级及以上：递归、更复杂算法",
+  },
+  "cle-cpp": {
+    cn: "CLE C 语言",
+    year: "中国电子学会（CLE）青少年软件编程等级考试之 C 语言（C 语言共 1-8 级）",
+    desc: "一级：程序的顺序结构、变量与基本数据类型、输入输出、算术运算；二级：if 分支与 switch、单层循环；三级：数组、字符串处理、指针初步、函数初步；四级：函数与递归初步、结构体、指针、文件读写概念；五级及以上：更深入的算法与数据结构",
+  },
+};
+
+/** 规则兜底生成的 exam_ref（AI 未给出时使用） */
+function fallbackExamRef(opts: GenOptions): string | null {
+  if (!opts.examSys || opts.examSys === "none") return null;
+  const info = EXAM_INFO[opts.examSys];
+  if (!info) return null;
+  const level = opts.examLevel ? ` ${opts.examLevel} 级` : "";
+  return `参考 ${info.cn}${level} · 考点：${opts.knowledgePoint}`;
+}
+
+/** 考级要求段（注入 prompt），并要求每题输出 exam_ref */
+function examPrompt(opts: GenOptions): string {
+  if (!opts.examSys || opts.examSys === "none") return "";
+  const info = EXAM_INFO[opts.examSys];
+  if (!info) return "";
+  const level = opts.examLevel ? `第 ${opts.examLevel} 级` : "";
+  return [
+    `本批题目【对标 ${info.cn}${opts.examLevel ? ` ${opts.examLevel} 级` : ""}】。`,
+    `考级背景：${info.year}。`,
+    `请严格按该校级该级别的真实考点范围、题型风格与难度系数出题（例如该级别常考顺序结构/输入输出/基本运算，就只考这些，绝不超纲，不要引入高级考点）。该级别考点参考：${info.desc}。`,
+    `题面仍须故事化、少儿友好，保持原有出题风格。`,
+  ].join("\n");
+}
 
 // ---------- JSON 容错解析 ----------
 function extractJson(text: string): unknown {
@@ -163,8 +215,10 @@ async function callType(
     "你是少儿编程培训机构 OJ 的出题老师，面向 9~12 岁、三年级以上学生。",
     `本批出【${typeLabel(type)}】共 ${count} 道。语言方向：${langCn}；知识点：${opts.knowledgePoint}。`,
     `严格按难度锚定表，不准超纲：${DIFF_RULES[opts.difficulty]}`,
+    examPrompt(opts),
     `题面必须故事化，从以下场景随机挑选并做组合，尽量新颖：${scenePool}。`,
     "【铁律】每次出的题必须与常见套路不同：换故事、换数据、换问法；禁止只替换人名物品名的‘换皮’题。同一批内题目彼此不同。",
+    "只有本批【对标考级】时，每道题额外输出一个 exam_ref 字段，格式为：{\"exam_ref\":\"参考 GESP C++ 一级 · 考点：顺序结构与输入输出\"}。年份必须真实可查（GESP 2023 年起才开考、CLE 按电子学会实际开考年份），AI 不确定具体年份时只标体系与级别与考点（如\"参考 GESP C++ 一级 · 考点：xxx\"），严禁编造真题年份或真题编号；这是考点来源参考标签，不是真题原题声明，措辞统一用\"参考\"。",
     "只输出严格 JSON，不要输出任何其他文字、注释或 markdown 围栏。",
   ].join("\n");
 
@@ -243,6 +297,7 @@ function validateItem(
         options,
         answer,
         analysis,
+        exam_ref: str(raw.exam_ref) || fallbackExamRef(opts) || undefined,
       },
     };
   }
@@ -267,6 +322,7 @@ function validateItem(
         options: [],
         answer,
         analysis,
+        exam_ref: str(raw.exam_ref) || fallbackExamRef(opts) || undefined,
       },
     };
   }
@@ -311,6 +367,7 @@ function validateItem(
       test_cases: [...samples, ...cases],
       time_limit_ms: 1000,
       memory_limit_mb: 256,
+      exam_ref: str(raw.exam_ref) || fallbackExamRef(opts) || undefined,
     },
   };
 }
@@ -436,7 +493,15 @@ export async function generateQuestions(
         if (!qresult) continue;
         if (qresult.id && !insertedIds.has(qresult.id)) {
           insertedIds.add(qresult.id);
-          result.inserted.push({ id: qresult.id, type: t, title: qresult.title || "" });
+          const qRow = await getStore().getQuestion(qresult.id);
+          result.inserted.push({
+            id: qresult.id,
+            type: t,
+            title: qresult.title || "",
+            difficulty: qRow?.difficulty,
+            language: qRow?.language,
+            exam_ref: qRow?.exam_ref || "",
+          });
         } else if (!qresult.id) {
           anyFail = true;
           failureTitles.add(key);

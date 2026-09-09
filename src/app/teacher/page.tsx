@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { DIFF_LABELS, LANG_LABELS } from "@/lib/constants";
 import { api as req } from "@/lib/client";
 import { BrandLogo, BRAND_NAME } from "@/components/brand";
+import { AssignBlock } from "@/components/teacher/assign-block";
+import { ArchiveTab } from "@/components/teacher/archive-tab";
 
 const TYPE_LABEL: Record<string, string> = {
   choice: "单选",
@@ -71,6 +73,7 @@ export default function TeacherAdmin() {
               ["class", "👥 班级与学生"],
               ["gen", "🤖 AI 出题"],
               ["bank", "🗂 题库管理"],
+              ["archive", "🗂️ 教学记录"],
               ["data", "📊 班级数据"],
             ] as const
           ).map(([k, label]) => (
@@ -90,6 +93,7 @@ export default function TeacherAdmin() {
         {tab === "class" && <ClassesTab />}
         {tab === "gen" && <GenTab />}
         {tab === "bank" && <BankTab />}
+        {tab === "archive" && <ArchiveTab />}
         {tab === "data" && <DataTab />}
       </div>
     </main>
@@ -144,21 +148,35 @@ function ClassesTab() {
 function ClassCard({ cls, onChanged }: { cls: any; onChanged: () => void }) {
   const [names, setNames] = useState("");
   const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [showImport, setShowImport] = useState(false);
 
   async function importStudents() {
     const list = names
-      .split(/[\n,，;；、]+/)
+      .split(/\n+/)
       .map((s) => s.trim())
       .filter(Boolean);
-    if (!list.length) return;
-    await tapi(`/api/teacher/classes/${cls.id}/students`, {
-      method: "POST",
-      body: JSON.stringify({ names: list }),
-    });
-    setNames("");
-    setMsg(`成功导入 ${list.length} 名学生`);
-    setTimeout(() => setMsg(""), 2500);
-    onChanged();
+    if (!list.length) { setMsg("请先填写学生名单"); setTimeout(() => setMsg(""), 2500); return; }
+    if (list.length > 200) { setMsg(`单次最多导入 200 人（当前 ${list.length}）`); setTimeout(() => setMsg(""), 3000); return; }
+    setBusy(true);
+    try {
+      const res: any = await tapi(`/api/teacher/classes/${cls.id}/students`, {
+        method: "POST",
+        body: JSON.stringify({ names: list }),
+      });
+      const ins = res?.count ?? (Array.isArray(res?.inserted) ? res.inserted.length : list.length);
+      const skp: string[] = res?.skipped || [];
+      setMsg(
+        `成功导入 ${ins} 人` +
+          (skp.length ? `，跳过(重名)：${skp.join("、")}` : "") +
+          `；班级码 ${res?.classCode || cls.code} 发给学生即可进入`,
+      );
+      setTimeout(() => setMsg(""), 5000);
+      setNames("");
+      onChanged();
+    } finally {
+      setBusy(false);
+    }
   }
   async function delStudent(id: number) {
     await tapi(`/api/teacher/students/${id}`, { method: "DELETE" });
@@ -234,22 +252,88 @@ function ClassCard({ cls, onChanged }: { cls: any; onChanged: () => void }) {
         ))}
       </div>
 
-      <div className="flex items-center gap-2 rounded-xl bg-slate-50 p-2">
-        <textarea
-          value={names}
-          onChange={(e) => setNames(e.target.value)}
-          rows={2}
-          placeholder="粘贴学生姓名，用逗号/换行分隔。例如：小明,小红,小刚"
-          className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none"
-        />
-        <button
-          onClick={importStudents}
-          className="rounded-lg bg-indigo-500 px-3 py-2 text-sm font-bold text-white"
-        >
-          批量导入
-        </button>
+      <div className="mb-3 flex flex-col gap-2 rounded-xl bg-slate-50 p-2">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setShowImport(true)}
+              className="rounded-lg bg-indigo-500 px-3 py-2 text-sm font-bold text-white"
+            >
+              批量导入学生
+            </button>
+            <button
+              onClick={() => {
+                const ref = document.getElementById(`csv-${cls.id}`) as HTMLInputElement | null;
+                ref?.click();
+              }}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-600 hover:bg-slate-100"
+            >
+              📄 上传 CSV
+            </button>
+            <input
+              id={`csv-${cls.id}`}
+              type="file"
+              accept=".csv,text/csv"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (!f) return;
+                const rd = new FileReader();
+                rd.onload = () => {
+                  setNames(String(rd.result || ""));
+                  setShowImport(true);
+                };
+                rd.readAsText(f, "utf-8");
+                e.target.value = "";
+              }}
+            />
+            <button
+              onClick={() => {
+                const tpl = "姓名,密码(可选)\n小明\n小红,123456";
+                const blob = new Blob([tpl], { type: "text/csv;charset=utf-8" });
+                const a = document.createElement("a");
+                a.href = URL.createObjectURL(blob);
+                a.download = `${cls.name}-学生名单模板.csv`;
+                a.click();
+                URL.revokeObjectURL(a.href);
+              }}
+              className="text-xs text-slate-500 underline hover:text-slate-700"
+            >
+              下载 CSV 模板
+            </button>
+          </div>
+          <span className="text-xs text-slate-400">每行一个学生，支持「姓名,密码」，不填密码默认 123456；单次最多 200 人</span>
+        </div>
+        {showImport && (
+          <textarea
+            value={names}
+            onChange={(e) => setNames(e.target.value)}
+            rows={4}
+            placeholder={"每行一个学生：\n小明\n小红,123456"}
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none"
+          />
+        )}
+        {showImport && (
+          <div className="flex items-center gap-2">
+            <button
+              onClick={importStudents}
+              disabled={busy}
+              className="rounded-lg bg-indigo-500 px-3 py-1.5 text-sm font-bold text-white disabled:opacity-50"
+            >
+              {busy ? "导入中…" : "确认导入"}
+            </button>
+            <button
+              onClick={() => { setShowImport(false); setNames(""); }}
+              className="text-sm text-slate-500 hover:underline"
+            >
+              取消
+            </button>
+          </div>
+        )}
       </div>
-      {msg && <p className="mt-2 text-sm text-emerald-600">{msg}</p>}
+      {msg && <p className="mb-2 mt-1 text-sm text-emerald-600">{msg}</p>}
+
+      <AssignBlock clsId={cls.id} onChanged={onChanged} />
     </div>
   );
 }
@@ -260,6 +344,8 @@ function GenTab() {
     difficulty: 1,
     language: "cpp",
     type: "all",
+    examSys: "none",
+    examLevel: 1,
   });
   const [status, setStatus] = useState<any>(null);
   const [running, setRunning] = useState(false);
@@ -408,6 +494,37 @@ function GenTab() {
             </select>
           </div>
         </div>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <div>
+            <label className="mb-1 block text-xs font-bold text-slate-500">
+              对标考级（可选）
+            </label>
+            <select
+              value={form.examSys}
+              onChange={(e) => setForm({ ...form, examSys: e.target.value })}
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+            >
+              <option value="none">不对标（通用难度）</option>
+              <option value="gesp-cpp">GESP-C++（CCF）</option>
+              <option value="gesp-py">GESP-Python（CCF）</option>
+              <option value="cle-cpp">CLE-C++（电子学会）</option>
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-bold text-slate-500">级别</label>
+            <select
+              value={form.examLevel}
+              onChange={(e) => setForm({ ...form, examLevel: Number(e.target.value) })}
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+            >
+              {[1, 2, 3, 4, 5, 6, 7, 8].map((lv) => (
+                <option key={lv} value={lv}>
+                  {lv} 级
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
         <p className="mt-3 flex items-center justify-between text-xs text-slate-400">
           <span>出题会经过：结构校验 → 沙箱实跑 → 难度超纲检测，全部通过才入库。</span>
           <span>耗时约 1~3 分钟</span>
@@ -478,8 +595,18 @@ function GenTab() {
           </p>
           <ul className="mt-3 max-h-64 space-y-1 overflow-y-auto text-xs text-slate-500">
             {result.inserted.map((q: any, i: number) => (
-              <li key={i}>
-                [{TYPE_LABEL[q.type]}] {q.title}
+              <li key={i} className="flex flex-wrap items-center gap-1.5">
+                <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono">#{q.id || i + 1}</span>
+                <span className="rounded bg-blue-100 px-1.5 py-0.5 font-bold text-blue-600">
+                  {TYPE_LABEL[q.type]}
+                </span>
+                <span>{q.title}</span>
+                <span className="text-slate-400">· 难度{q.difficulty ?? "?"}</span>
+                {q.exam_ref && (
+                  <span className="rounded-full bg-amber-50 px-1.5 py-0.5 font-bold text-amber-600">
+                    {q.exam_ref}
+                  </span>
+                )}
               </li>
             ))}
             {result.failures.map((f: any, i: number) => (
@@ -531,6 +658,7 @@ function BankTab() {
               <th className="py-2 pr-3">题型</th>
               <th className="py-2 pr-3">难度</th>
               <th className="py-2 pr-3">知识点</th>
+              <th className="py-2 pr-3">对标考级</th>
               <th className="py-2 pr-3">题目</th>
               <th className="py-2 pr-3">正确率</th>
               <th className="py-2">操作</th>
@@ -546,6 +674,15 @@ function BankTab() {
                 </td>
                 <td className="py-2 pr-3 text-amber-600">{DIFF_LABELS[q.difficulty]}</td>
                 <td className="py-2 pr-3 text-slate-500">{q.knowledge_point}</td>
+                <td className="py-2 pr-3">
+                  {q.exam_ref ? (
+                    <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-bold text-amber-600">
+                      {q.exam_ref}
+                    </span>
+                  ) : (
+                    <span className="text-xs text-slate-300">—</span>
+                  )}
+                </td>
                 <td className="py-2 pr-3 font-medium text-slate-700">{q.title}</td>
                 <td className="py-2 pr-3">
                   {q.accuracy === null ? "—" : `${q.accuracy}%`}
@@ -610,6 +747,11 @@ function BankTab() {
                         : "C++"}
                   </span>
                   <span className="text-xs text-slate-400">知识点：{detail.knowledge_point}</span>
+                  {detail.exam_ref && (
+                    <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-bold text-amber-600">
+                      🏅 {detail.exam_ref}
+                    </span>
+                  )}
                 </div>
                 <h4 className="text-lg font-black text-slate-800">{detail.title}</h4>
               </div>

@@ -36,6 +36,7 @@ export async function GET(request: NextRequest) {
     knowledge_point: q.knowledge_point,
     difficulty: q.difficulty,
     title: q.title,
+    exam_ref: q.exam_ref || "",
     solved: solved.has(q.id),
     submit_count: q.submit_count,
     correct_count: q.correct_count,

@@ -28,6 +28,7 @@ export async function GET(request: NextRequest) {
       title: q.title,
       stem: q.stem,
       options: q.options,
+      exam_ref: q.exam_ref || "",
       correctAnswer: q.type !== "program" ? q.answer : "",
       analysis: q.analysis,
       test_cases: q.type === "program" ? (q.test_cases || []).slice(0, 2) : [],

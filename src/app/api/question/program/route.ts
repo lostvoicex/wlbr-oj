@@ -3,7 +3,7 @@ import { getStore, canStudentSeeQuestion, type TestCase } from "@/lib/db";
 import { judgeProgram } from "@/lib/judge";
 
 export async function POST(request: NextRequest) {
-  const { studentId, questionId, code, language } = await request.json();
+  const { studentId, questionId, code, language, assignmentId } = await request.json();
   if (!studentId || !questionId || typeof code !== "string") {
     return NextResponse.json({ ok: false, error: "参数不完整" });
   }
@@ -37,6 +37,14 @@ export async function POST(request: NextRequest) {
     is_correct: isCorrect ? 1 : 0,
   });
   await store.bumpQuestion(Number(questionId), isCorrect);
+  if (isCorrect && assignmentId) {
+    await store.recordAssignmentProgress(
+      Number(assignmentId),
+      Number(studentId),
+      Number(questionId),
+      true,
+    );
+  }
 
   return NextResponse.json({
     ok: true,

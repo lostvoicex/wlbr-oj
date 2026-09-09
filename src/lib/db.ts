@@ -165,6 +165,7 @@ export interface Question {
   correct_count: number;
   status: string;
   created_at: string;
+  exam_ref: string | null;
 }
 
 interface InsertQuestionInput {
@@ -181,6 +182,7 @@ interface InsertQuestionInput {
   test_cases?: any;
   time_limit_ms?: number;
   memory_limit_mb?: number;
+  exam_ref?: string;
 }
 
 /* ------------------------- 工具 ------------------------- */
@@ -340,6 +342,38 @@ class Store {
       CREATE INDEX IF NOT EXISTS idx_classes_teacher ON classes(teacher_id);
       ALTER TABLE questions ADD COLUMN IF NOT EXISTS teacher_id INT REFERENCES teachers(id) ON DELETE CASCADE;
       CREATE INDEX IF NOT EXISTS idx_questions_teacher ON questions(teacher_id);
+      ALTER TABLE questions ADD COLUMN IF NOT EXISTS exam_ref TEXT;
+      CREATE INDEX IF NOT EXISTS idx_questions_created ON questions(created_at);
+      CREATE TABLE IF NOT EXISTS assignments(
+        id SERIAL PRIMARY KEY,
+        teacher_id INT NOT NULL REFERENCES teachers(id) ON DELETE CASCADE,
+        class_id INT NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+        title TEXT NOT NULL,
+        deadline TIMESTAMPTZ,
+        ended BOOLEAN NOT NULL DEFAULT false,
+        created_at TIMESTAMPTZ DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS idx_assignments_teacher ON assignments(teacher_id);
+      CREATE INDEX IF NOT EXISTS idx_assignments_class ON assignments(class_id);
+      CREATE TABLE IF NOT EXISTS assignment_items(
+        id SERIAL PRIMARY KEY,
+        assignment_id INT NOT NULL REFERENCES assignments(id) ON DELETE CASCADE,
+        question_id INT NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+        seq INT NOT NULL DEFAULT 0,
+        UNIQUE(assignment_id, question_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_items_assignment ON assignment_items(assignment_id);
+      CREATE TABLE IF NOT EXISTS assignment_progress(
+        id SERIAL PRIMARY KEY,
+        assignment_id INT NOT NULL REFERENCES assignments(id) ON DELETE CASCADE,
+        student_id INT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+        question_id INT NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+        is_correct INT NOT NULL DEFAULT 0,
+        finished_at TIMESTAMPTZ DEFAULT now(),
+        UNIQUE(assignment_id, student_id, question_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_progress_assignment ON assignment_progress(assignment_id);
+      CREATE INDEX IF NOT EXISTS idx_progress_student ON assignment_progress(student_id);
     `);
   }
 
@@ -690,6 +724,321 @@ class Store {
     await this.pool.query(`DELETE FROM students WHERE id=$1`, [id]);
   }
 
+  /* ---------- 批量导入学生（班级内重名跳过） ---------- */
+  async addStudentsBulk(
+    classId: number,
+    entries: { name: string; password?: string }[],
+  ): Promise<{ inserted: string[]; skipped: string[] }> {
+    await this.ensure();
+    const inserted: string[] = [];
+    const skipped: string[] = [];
+    for (const it of entries) {
+      const name = String(it.name || "").trim();
+      if (!name) continue;
+      const existing = await this.getStudentByName(classId, name);
+      if (existing) {
+        skipped.push(name);
+        continue;
+      }
+      await this.pool.query(
+        `INSERT INTO students(class_id,name,password) VALUES($1,$2,$3)`,
+        [classId, name, hashPassword(String(it.password || "123456").trim() || "123456")],
+      );
+      inserted.push(name);
+    }
+    return { inserted, skipped };
+  }
+
+  /* ---------- 作业系统（班级任务安排） ---------- */
+  async createAssignment(
+    teacherId: number,
+    classId: number,
+    title: string,
+    deadline: string | null,
+    questionIds: number[],
+  ): Promise<number> {
+    await this.ensure();
+    if (!questionIds || questionIds.length === 0) throw new Error("至少选择一道题目");
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const r = await client.query(
+        `INSERT INTO assignments(teacher_id,class_id,title,deadline) VALUES($1,$2,$3,$4) RETURNING id`,
+        [teacherId, classId, title, deadline || null],
+      );
+      const aid = num(r.rows[0].id);
+      for (let i = 0; i < questionIds.length; i++) {
+        await client.query(
+          `INSERT INTO assignment_items(assignment_id,question_id,seq) VALUES($1,$2,$3)`,
+          [aid, Number(questionIds[i]), i],
+        );
+      }
+      await client.query("COMMIT");
+      return aid;
+    } catch (e) {
+      await client.query("ROLLBACK");
+      throw e;
+    } finally {
+      client.release();
+    }
+  }
+
+  async listAssignmentsByTeacher(
+    teacherId: number,
+    classId?: number,
+  ): Promise<any[]> {
+    await this.ensure();
+    const conds = [`a.teacher_id=$1`];
+    const params: any[] = [teacherId];
+    if (classId) {
+      params.push(classId);
+      conds.push(`a.class_id=$${params.length}`);
+    }
+    const r = await this.pool.query(
+      `SELECT a.id,a.class_id,a.title,a.deadline,a.ended,a.created_at,c.name AS class_name,
+          (SELECT COUNT(*)::int FROM assignment_items ai WHERE ai.assignment_id=a.id) AS item_count
+       FROM assignments a JOIN classes c ON c.id=a.class_id
+       WHERE ${conds.join(" AND ")} ORDER BY a.created_at DESC`,
+      params,
+    );
+    return r.rows.map((row) => ({
+      id: num(row.id),
+      class_id: num(row.class_id),
+      className: str(row.class_name),
+      title: str(row.title),
+      deadline: row.deadline ? fmtDate(row.deadline) : null,
+      ended: !!row.ended,
+      created_at: fmtDate(row.created_at),
+      item_count: num(row.item_count),
+    }));
+  }
+
+  async getAssignmentItems(assignmentId: number): Promise<number[]> {
+    await this.ensure();
+    const r = await this.pool.query(
+      `SELECT question_id FROM assignment_items WHERE assignment_id=$1 ORDER BY seq ASC`,
+      [assignmentId],
+    );
+    return r.rows.map((row) => num(row.question_id));
+  }
+
+  async getAssignment(id: number): Promise<any | null> {
+    await this.ensure();
+    const r = await this.pool.query(`SELECT * FROM assignments WHERE id=$1`, [id]);
+    if (!r.rows[0]) return null;
+    const a = r.rows[0];
+    const items = await this.getAssignmentItems(id);
+    return {
+      id: num(a.id),
+      teacher_id: num(a.teacher_id),
+      class_id: num(a.class_id),
+      title: str(a.title),
+      deadline: a.deadline ? fmtDate(a.deadline) : null,
+      ended: !!a.ended,
+      created_at: fmtDate(a.created_at),
+      question_ids: items,
+    };
+  }
+
+  async assignmentBelongsToTeacher(
+    assignmentId: number,
+    teacherId: number,
+  ): Promise<boolean> {
+    await this.ensure();
+    const r = await this.pool.query(
+      `SELECT 1 FROM assignments WHERE id=$1 AND teacher_id=$2`,
+      [assignmentId, teacherId],
+    );
+    return !!r.rows.length;
+  }
+
+  async deleteAssignment(assignmentId: number): Promise<void> {
+    await this.ensure();
+    await this.pool.query(`DELETE FROM assignments WHERE id=$1`, [assignmentId]);
+  }
+
+  async setAssignmentEnded(
+    assignmentId: number,
+    ended: boolean,
+  ): Promise<void> {
+    await this.ensure();
+    await this.pool.query(`UPDATE assignments SET ended=$2 WHERE id=$1`, [
+      assignmentId,
+      ended,
+    ]);
+  }
+
+  /** 记录学生任务中某题完成情况（正确才算完成；错→对 可提升覆盖） */
+  async recordAssignmentProgress(
+    assignmentId: number,
+    studentId: number,
+    questionId: number,
+    isCorrect: boolean,
+  ): Promise<void> {
+    await this.ensure();
+    await this.pool.query(
+      `INSERT INTO assignment_progress(assignment_id,student_id,question_id,is_correct)
+       VALUES($1,$2,$3,$4)
+       ON CONFLICT(assignment_id,student_id,question_id)
+       DO UPDATE SET is_correct=GREATEST(assignment_progress.is_correct, EXCLUDED.is_correct), finished_at=now()`,
+      [assignmentId, studentId, questionId, isCorrect ? 1 : 0],
+    );
+  }
+
+  /** 学生某任务的完成进度 */
+  async assignmentProgress(
+    studentId: number,
+    assignmentId: number,
+  ): Promise<{ done: number; total: number; perQuestion: Record<number, boolean> }> {
+    await this.ensure();
+    const items = await this.getAssignmentItems(assignmentId);
+    const total = items.length;
+    const r = await this.pool.query(
+      `SELECT question_id, is_correct FROM assignment_progress WHERE assignment_id=$1 AND student_id=$2`,
+      [assignmentId, studentId],
+    );
+    const perQuestion: Record<number, boolean> = {};
+    for (const row of r.rows) perQuestion[num(row.question_id)] = !!row.is_correct;
+    const done = items.filter((id) => perQuestion[id]).length;
+    return { done, total, perQuestion };
+  }
+
+  /** 学生可见任务（本人班级、未结束）。含进度与是否过期 */
+  async listStudentAssignments(studentId: number): Promise<any[]> {
+    await this.ensure();
+    const st = await this.getStudent(studentId);
+    if (!st) return [];
+    const cls = await this.getClass(st.class_id);
+    const r = await this.pool.query(
+      `SELECT a.id,a.title,a.deadline,a.ended,a.class_id FROM assignments a
+       WHERE a.class_id=$1 AND a.ended=false ORDER BY a.created_at DESC`,
+      [st.class_id],
+    );
+    const out: any[] = [];
+    const now = Date.now();
+    for (const row of r.rows) {
+      const qids = await this.getAssignmentItems(num(row.id));
+      const pp = await this.assignmentProgress(studentId, num(row.id));
+      const deadline = row.deadline ? new Date(fmtDate(row.deadline)).getTime() : null;
+      out.push({
+        id: num(row.id),
+        class_id: num(row.class_id),
+        className: cls ? str(cls.name) : "",
+        title: str(row.title),
+        deadline: row.deadline ? fmtDate(row.deadline) : null,
+        ended: !!row.ended,
+        item_count: qids.length,
+        done: pp.done,
+        total: pp.total,
+        overdue: deadline ? now > deadline : false,
+      });
+    }
+    return out;
+  }
+
+  /** 学生能否进入某任务（属主班级且未结束） */
+  async studentCanAccessAssignment(studentId: number, assignmentId: number): Promise<boolean> {
+    await this.ensure();
+    const st = await this.getStudent(studentId);
+    if (!st) return false;
+    const r = await this.pool.query(
+      `SELECT 1 FROM assignments WHERE id=$1 AND class_id=$2 AND ended=false`,
+      [assignmentId, st.class_id],
+    );
+    return !!r.rows.length;
+  }
+
+  /** 教师查看某任务每个学生的完成情况 */
+  async listAssignmentProgress(assignmentId: number): Promise<any[]> {
+    await this.ensure();
+    const items = await this.getAssignmentItems(assignmentId);
+    const total = items.length;
+    const cls = await this.pool.query(`SELECT class_id FROM assignments WHERE id=$1`, [
+      assignmentId,
+    ]);
+    const classId = cls.rows[0] ? num(cls.rows[0].class_id) : 0;
+    const std = await this.studentsByClass(classId);
+    const pr = await this.pool.query(
+      `SELECT student_id, question_id, is_correct FROM assignment_progress WHERE assignment_id=$1`,
+      [assignmentId],
+    );
+    const map: Record<number, Record<number, boolean>> = {};
+    for (const row of pr.rows) {
+      if (!map[num(row.student_id)]) map[num(row.student_id)] = {};
+      map[num(row.student_id)][num(row.question_id)] = !!row.is_correct;
+    }
+    return std.map((s: any) => {
+      const m = map[s.id] || {};
+      const done = items.filter((q) => m[q]).length;
+      return {
+        student_id: s.id,
+        name: str(s.name),
+        done,
+        total,
+        donePercent: total ? Math.round((done / total) * 100) : 0,
+      };
+    });
+  }
+
+  /* ---------- 教学记录 / 归档 ---------- */
+  /** 老师全部入库题目（按时间倒序，供归档按日分组） */
+  async archiveQuestionsByTeacher(teacherId: number): Promise<any[]> {
+    await this.ensure();
+    const r = await this.pool.query(
+      `SELECT id,type,language,difficulty,title,exam_ref,created_at
+       FROM questions WHERE teacher_id=$1 AND status='active'
+       ORDER BY created_at DESC`,
+      [teacherId],
+    );
+    return r.rows.map((row) => ({
+      id: num(row.id),
+      type: str(row.type),
+      language: str(row.language),
+      difficulty: num(row.difficulty),
+      title: str(row.title) || "",
+      exam_ref: str(row.exam_ref) || null,
+      created_at: fmtDate(row.created_at),
+    }));
+  }
+
+  /** 老师布置任务归档（含班级名与完成率） */
+  async archiveAssignmentsByTeacher(teacherId: number): Promise<any[]> {
+    await this.ensure();
+    const r = await this.pool.query(
+      `SELECT a.id,a.class_id,a.title,a.deadline,a.ended,a.created_at,c.name AS class_name,
+          (SELECT COUNT(*)::int FROM assignment_items ai WHERE ai.assignment_id=a.id) AS item_count
+       FROM assignments a JOIN classes c ON c.id=a.class_id
+       WHERE a.teacher_id=$1 ORDER BY a.created_at DESC`,
+      [teacherId],
+    );
+    const out: any[] = [];
+    for (const row of r.rows) {
+      const aid = num(row.id);
+      const allStu = await this.studentsByClass(num(row.class_id));
+      const pr = await this.pool.query(
+        `SELECT student_id, COUNT(*)::int AS done FROM assignment_progress
+         WHERE assignment_id=$1 AND is_correct=1 GROUP BY student_id`,
+        [aid],
+      );
+      const total = num(row.item_count);
+      const stuCount = allStu.length;
+      const doneSum = pr.rows.reduce((s: number, x: any) => s + num(x.done), 0);
+      out.push({
+        id: aid,
+        class_id: num(row.class_id),
+        className: str(row.class_name),
+        title: str(row.title),
+        item_count: total,
+        deadline: row.deadline ? fmtDate(row.deadline) : null,
+        ended: !!row.ended,
+        created_at: fmtDate(row.created_at),
+        studentCount: stuCount,
+        donePercent: total && stuCount ? Math.round((doneSum / (total * stuCount)) * 100) : 0,
+      });
+    }
+    return out;
+  }
+
   /* ---------- 题目 ---------- */
   async insertQuestion(
     q: InsertQuestionInput,
@@ -697,8 +1046,8 @@ class Store {
   ): Promise<{ id: number }> {
     await this.ensure();
     const r = await this.pool.query(
-      `INSERT INTO questions(teacher_id,type,language,knowledge_point,difficulty,title,stem,options,answer,analysis,reference_code,test_cases,time_limit_ms,memory_limit_mb)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
+      `INSERT INTO questions(teacher_id,type,language,knowledge_point,difficulty,title,stem,options,answer,analysis,reference_code,test_cases,time_limit_ms,memory_limit_mb,exam_ref)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
       [
         teacherId,
         q.type,
@@ -714,6 +1063,7 @@ class Store {
         q.test_cases != null ? JSON.stringify(q.test_cases) : null,
         q.time_limit_ms ?? 1000,
         q.memory_limit_mb ?? 256,
+        q.exam_ref ?? "",
       ],
     );
     return { id: num(r.rows[0].id) };
@@ -740,6 +1090,7 @@ class Store {
       correct_count: num(row.correct_count),
       status: str(row.status),
       created_at: fmtDate(row.created_at),
+      exam_ref: str(row.exam_ref) || null,
     };
   }
 

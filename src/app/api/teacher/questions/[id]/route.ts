@@ -29,6 +29,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       options: q.type === "choice" ? q.options : [],
       answer: q.type !== "program" ? q.answer : "",
       analysis: q.analysis || "",
+      exam_ref: q.exam_ref || "",
       reference_code: q.type === "program" ? q.reference_code || "" : "",
       test_cases: q.type === "program" ? q.test_cases || [] : [],
       sample_count: q.type === "program" ? (q.test_cases ? q.test_cases.length : 0) : 0,

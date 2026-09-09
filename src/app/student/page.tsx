@@ -39,8 +39,9 @@ const TYPE_LABEL: Record<string, string> = {
 export default function StudentDashboard() {
   const router = useRouter();
   const student = useStudent();
-  const [tab, setTab] = useState<"bank" | "records" | "stats">("bank");
+  const [tab, setTab] = useState<"tasks" | "bank" | "records" | "stats">("bank");
   const [questions, setQuestions] = useState<QItem[]>([]);
+  const [tasks, setTasks] = useState<any[]>([]);
   const [records, setRecords] = useState<RecordItem[]>([]);
   const [stats, setStats] = useState<any>(null);
   const [filters, setFilters] = useState({
@@ -88,6 +89,7 @@ export default function StudentDashboard() {
     loadQuestions();
     refreshRecords();
     refreshStats();
+    loadTasks();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [retryTick]);
 
@@ -111,6 +113,16 @@ export default function StudentDashboard() {
       setStats(d);
     } catch {
       setStats(null);
+    }
+  }
+  async function loadTasks() {
+    const s = loadStudent();
+    if (!s) return;
+    try {
+      const d = await api<any>(`/api/student/assignments?studentId=${s.id}`);
+      setTasks(d.assignments || []);
+    } catch {
+      setTasks([]);
     }
   }
 
@@ -157,6 +169,7 @@ export default function StudentDashboard() {
         <div className="mb-4 flex gap-2">
           {(
             [
+              ["tasks", "📋 我的任务"],
               ["bank", "📚 题目练习"],
               ["records", "📝 我的记录"],
               ["stats", "📊 成绩统计"],
@@ -175,6 +188,65 @@ export default function StudentDashboard() {
             </button>
           ))}
         </div>
+
+        {tab === "tasks" && (
+          <section>
+            <h2 className="mb-3 text-lg font-black text-slate-800">📋 我的任务</h2>
+            {tasks.length === 0 && (
+              <div className="rounded-2xl bg-white p-8 text-center text-sm text-slate-400 shadow-sm">
+                还没有布置任务，稍后看看老师有没有安排吧～
+              </div>
+            )}
+            <div className="grid gap-4 md:grid-cols-2">
+              {tasks.map((a) => {
+                const pct =
+                  a.total > 0 ? Math.round((a.done / a.total) * 100) : 0;
+                const doneAll = a.total > 0 && a.done >= a.total;
+                const st =
+                  a.overdue
+                    ? { txt: "已截止", cls: "bg-red-100 text-red-600" }
+                    : doneAll
+                      ? { txt: "已完成", cls: "bg-green-100 text-green-600" }
+                      : a.done > 0
+                        ? { txt: "进行中", cls: "bg-orange-100 text-orange-600" }
+                        : { txt: "未开始", cls: "bg-slate-100 text-slate-500" };
+                return (
+                  <button
+                    key={a.id}
+                    onClick={() => router.push(`/assignment/${a.id}`)}
+                    className="rounded-3xl bg-white p-5 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-base font-black text-slate-800">
+                        {a.title}
+                      </span>
+                      <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${st.cls}`}>
+                        {st.txt}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-slate-400">
+                      {a.className} · {a.item_count} 题
+                    </p>
+                    <div className="mt-3 flex items-center gap-2">
+                      <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100">
+                        <div
+                          className={`h-full rounded-full ${doneAll ? "bg-green-500" : a.overdue ? "bg-red-400" : "bg-indigo-500"}`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                      <span className="text-xs font-bold text-slate-500">
+                        {a.done}/{a.total}
+                      </span>
+                    </div>
+                    <p className="mt-2 text-xs text-slate-400">
+                      {a.deadline ? `截止 ${a.deadline.substring(0, 16)}` : "长期有效"}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         {tab === "bank" && (
           <section>

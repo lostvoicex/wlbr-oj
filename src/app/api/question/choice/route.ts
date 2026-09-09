@@ -3,7 +3,7 @@ import { getStore, canStudentSeeQuestion } from "@/lib/db";
 
 /** 选择/判断通用判分：answer ∈ 正确集合则对。 */
 export async function POST(request: NextRequest) {
-  const { studentId, questionId, answer } = await request.json();
+  const { studentId, questionId, answer, assignmentId } = await request.json();
   if (!studentId || !questionId || answer === undefined) {
     return NextResponse.json({ ok: false, error: "参数不完整" });
   }
@@ -32,6 +32,14 @@ export async function POST(request: NextRequest) {
     is_correct: isCorrect ? 1 : 0,
   });
   await store.bumpQuestion(Number(questionId), isCorrect);
+  if (isCorrect && assignmentId) {
+    await store.recordAssignmentProgress(
+      Number(assignmentId),
+      Number(studentId),
+      Number(questionId),
+      true,
+    );
+  }
 
   return NextResponse.json({
     ok: true,

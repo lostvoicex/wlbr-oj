@@ -21,6 +21,8 @@ export async function POST(req: NextRequest) {
     difficulty?: number;
     language?: "cpp" | "python" | "both";
     type?: "choice" | "judge" | "program" | "all";
+    examSys?: string;
+    examLevel?: number;
   };
   try {
     body = await req.json();
@@ -32,6 +34,8 @@ export async function POST(req: NextRequest) {
   const difficulty = Math.min(5, Math.max(1, Number(body.difficulty) || 1));
   const language = (body.language as "cpp" | "python" | "both") || "cpp";
   const type = (body.type as "choice" | "judge" | "program" | "all") || "all";
+  const examSys = (body.examSys || "none") as string;
+  const examLevel = Number(body.examLevel) || undefined;
   if (!kp) {
     return NextResponse.json({ ok: false, error: "知识点不能为空" }, { status: 400 });
   }
@@ -61,6 +65,8 @@ export async function POST(req: NextRequest) {
             language,
             headers,
             teacherId: teacher.id,
+            examSys,
+            examLevel,
             onProgress: (log) => send("log", log),
           },
           type,
