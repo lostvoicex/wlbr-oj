@@ -224,6 +224,7 @@ async function callType(
     .sort(() => Math.random() - 0.5)
     .join("、");
 
+  const isExam = !!opts.examSys && opts.examSys !== "none" && !!EXAM_INFO[opts.examSys];
   const base = [
     "你是少儿编程培训机构 OJ 的出题老师，面向 9~12 岁、三年级以上学生。",
     `本批出【${typeLabel(type)}】共 ${count} 道。语言方向：${langCn}；知识点：${opts.knowledgePoint}。`,
@@ -231,7 +232,9 @@ async function callType(
     examPrompt(opts),
     `题面必须故事化，从以下场景随机挑选并做组合，尽量新颖：${scenePool}。`,
     "【铁律】每次出的题必须与常见套路不同：换故事、换数据、换问法；禁止只替换人名物品名的‘换皮’题。同一批内题目彼此不同。",
-    "只有本批【对标考级】时，每道题额外输出一个 exam_ref 字段，格式为：{\"exam_ref\":\"参考 GESP C++ 一级 · 考点：顺序结构与输入输出\"}。年份必须真实可查（GESP 2023 年起才开考、CLE 按电子学会实际开考年份），AI 不确定具体年份时只标体系与级别与考点（如\"参考 GESP C++ 一级 · 考点：xxx\"），严禁编造真题年份或真题编号；这是考点来源参考标签，不是真题原题声明，措辞统一用\"参考\"。",
+    isExam
+      ? `本批对标考级的体系与级别已由系统确定，你【不要】输出 exam_ref 字段（系统会按所选体系自动生成统一的考级标签）。请严格贴合【${EXAM_INFO[opts.examSys!].cn}${opts.examLevel ? ` ${opts.examLevel} 级` : ""}】的真实考点出题。`
+      : "本批不做考级对标，你【不要】输出 exam_ref 字段，也不要在题面/标题/解析里出现任何考级、GESP、CLE、等级考试字样。",
     "只输出严格 JSON，不要输出任何其他文字、注释或 markdown 围栏。",
   ].join("\n");
 
@@ -310,7 +313,7 @@ function validateItem(
         options,
         answer,
         analysis,
-        exam_ref: str(raw.exam_ref) || fallbackExamRef(opts) || undefined,
+        exam_ref: fallbackExamRef(opts) || undefined,
         exam_sys: examFields(opts).exam_sys,
         exam_level: examFields(opts).exam_level,
       },
@@ -337,7 +340,7 @@ function validateItem(
         options: [],
         answer,
         analysis,
-        exam_ref: str(raw.exam_ref) || fallbackExamRef(opts) || undefined,
+        exam_ref: fallbackExamRef(opts) || undefined,
         exam_sys: examFields(opts).exam_sys,
         exam_level: examFields(opts).exam_level,
       },
@@ -384,7 +387,7 @@ function validateItem(
       test_cases: [...samples, ...cases],
       time_limit_ms: 1000,
       memory_limit_mb: 256,
-      exam_ref: str(raw.exam_ref) || fallbackExamRef(opts) || undefined,
+      exam_ref: fallbackExamRef(opts) || undefined,
       exam_sys: examFields(opts).exam_sys,
       exam_level: examFields(opts).exam_level,
     },

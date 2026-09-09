@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BrandLogo, BRAND_NAME } from "@/components/brand";
 import { api } from "@/lib/client";
+import { fmtBJ } from "@/lib/utils";
 
 /* ============================= 类型 ============================= */
 type Teacher = {
@@ -531,7 +532,7 @@ function TeacherRowCard({
                       <div key={t.id} className="flex items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2 text-sm">
                         <div className="min-w-0 flex-1">
                           <div className="truncate font-semibold text-gray-800">{t.title}</div>
-                          <div className="text-xs text-gray-400">{t.className} · 截止 {t.deadline ?? "无"} · {t.itemCount ?? 0} 题</div>
+                          <div className="text-xs text-gray-400">{t.className} · 截止 {t.deadline ? fmtBJ(t.deadline) : "无"} · {t.itemCount ?? 0} 题</div>
                         </div>
                         <span className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-1 text-xs font-semibold shadow-sm ${t.ended ? "bg-white text-gray-500" : "bg-emerald-50 text-emerald-600"}`}>
                           {t.ended ? "已结束" : "进行中"} · 完成 {t.completionRate ?? 0}%

@@ -47,7 +47,8 @@ export async function startGenerationJob(
     language: params.language,
     type: params.type,
     examSys: params.examSys || "none",
-    examLevel: params.examLevel,
+    examLevel: params.examLevel ?? null,
+    batchCounts: params.batchCounts ?? null,
   });
 
   const p = runJob(teacherId, jobId, params) as JobPromise;

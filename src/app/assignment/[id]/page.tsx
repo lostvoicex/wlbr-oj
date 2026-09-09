@@ -7,6 +7,7 @@ import { useStudent } from "@/hooks/use-student";
 import { BrandLogo, BRAND_NAME } from "@/components/brand";
 import { Markdown } from "@/components/markdown";
 import { CodeEditor } from "@/components/code-editor";
+import { fmtBJShort } from "@/lib/utils";
 
 type PaperQ = {
   id: number;
@@ -221,7 +222,7 @@ export default function AssignmentExamPage({
             <>
               <span className="text-slate-300">·</span>
               <span className="text-rose-500">
-                截止 {String(assign.deadline).substring(0, 16)}
+                截止 {fmtBJShort(assign.deadline)}
               </span>
             </>
           )}

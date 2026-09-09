@@ -1288,13 +1288,20 @@ class Store {
   }
 
   /* ---------- AI 出题任务（后台异步） ---------- */
-  /** 新建出题任务，返回 jobId。mode=general 自由出题 / assignment 任务选题用。 */
+  /** 根据出题参数推断任务模式：对标考级 → 'exam'，自由出题 → 'general'。 */
+  static genModeOf(params: any): "exam" | "general" {
+    const sys = params && typeof params === "object" ? (params.examSys ?? params.exam_sys) : null;
+    return sys && sys !== "none" ? "exam" : "general";
+  }
+
+  /** 新建出题任务，返回 jobId。mode=exam 对标考级 / general 自由出题。 */
   async createGenerationJob(teacherId: number, params: any): Promise<number> {
     await this.ensure();
+    const mode = Store.genModeOf(params);
     const r = await this.pool.query(
-      `INSERT INTO generation_jobs(teacher_id,status,params)
-       VALUES($1,'running',$2) RETURNING id`,
-      [teacherId, JSON.stringify(params || {})],
+      `INSERT INTO generation_jobs(teacher_id,status,mode,params)
+       VALUES($1,'running',$2,$3) RETURNING id`,
+      [teacherId, mode, JSON.stringify(params || {})],
     );
     return num(r.rows[0].id);
   }

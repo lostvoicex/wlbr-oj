@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { api } from "@/lib/client";
+import { fmtBJ } from "@/lib/utils";
 
 const TYPE_LABEL: Record<string, string> = { choice: "单选", judge: "判断", program: "编程" };
 
@@ -179,7 +180,7 @@ export function AssignBlock({
                 <span className="font-bold text-slate-800">{t.title}</span>
                 <span className="ml-2 text-xs text-slate-400">
                   {t.item_count} 题
-                  {t.deadline ? ` · 截止 ${t.deadline.substring(0, 16)}` : ""}
+                  {t.deadline ? ` · 截止 ${fmtBJ(t.deadline)}` : ""}
                 </span>
                 {t.ended && (
                   <span className="ml-2 rounded bg-slate-200 px-1.5 py-0.5 text-xs text-slate-500">

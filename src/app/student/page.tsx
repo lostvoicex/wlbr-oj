@@ -8,6 +8,7 @@ import { DIFF_LABELS, LANG_LABELS } from "@/lib/constants";
 import { api } from "@/lib/client";
 import { FetchError } from "@/components/error-boundary";
 import { BrandLogo, BRAND_NAME } from "@/components/brand";
+import { fmtBJShort } from "@/lib/utils";
 
 interface QItem {
   id: number;
@@ -258,7 +259,7 @@ export default function StudentDashboard() {
                       </span>
                     </div>
                     <p className="mt-2 text-xs text-slate-400">
-                      {a.deadline ? `截止 ${a.deadline.substring(0, 16)}` : "长期有效"}
+                      {a.deadline ? `截止 ${fmtBJShort(a.deadline)}` : "长期有效"}
                     </p>
                   </button>
                 );
