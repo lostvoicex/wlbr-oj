@@ -173,7 +173,12 @@ function ArchivePanel() {
     setState("loading");
     const r = await adminReq(`/api/admin/overview/archive?teacherId=${sel || ""}`);
     if (r?.ok) {
-      setData((r.data ?? { generated: [], assignments: [] }) as { generated: any[]; assignments: any[] });
+      // 接口两种返回形态兼容：根级展开（generated/assignments）或嵌套 data
+      const d = r.data && typeof r.data === "object" ? r.data : r;
+      setData({
+        generated: (d?.generated ?? []) as any[],
+        assignments: (d?.assignments ?? []) as any[],
+      });
       setState("ok");
     } else setState("err");
   }, [sel]);
@@ -526,7 +531,7 @@ function TeacherRowCard({
                       <div key={t.id} className="flex items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2 text-sm">
                         <div className="min-w-0 flex-1">
                           <div className="truncate font-semibold text-gray-800">{t.title}</div>
-                          <div className="text-xs text-gray-400">{t.className} · 截止 {t.deadline ?? "无"} · {t.item_count ?? 0} 题</div>
+                          <div className="text-xs text-gray-400">{t.className} · 截止 {t.deadline ?? "无"} · {t.itemCount ?? 0} 题</div>
                         </div>
                         <span className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-1 text-xs font-semibold shadow-sm ${t.ended ? "bg-white text-gray-500" : "bg-emerald-50 text-emerald-600"}`}>
                           {t.ended ? "已结束" : "进行中"} · 完成 {t.completionRate ?? 0}%
@@ -546,7 +551,7 @@ function TeacherRowCard({
                       <div key={q.id} className="flex items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2 text-sm">
                         <div className="min-w-0 flex-1">
                           <div className="truncate font-medium text-gray-800">{q.title}</div>
-                          <div className="text-xs text-gray-400">{q.exam_ref || "—"}</div>
+                          <div className="text-xs text-gray-400">{q.examRef || "—"}</div>
                         </div>
                         <span className="shrink-0 text-xs text-gray-400">{q.createdAt ?? ""}</span>
                       </div>

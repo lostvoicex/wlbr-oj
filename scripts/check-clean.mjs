@@ -1,0 +1,10 @@
+import pg from "pg";
+const u = new URL(process.env.PGDATABASE_URL);
+const pool = new pg.Pool({host:u.hostname,port:Number(u.port||5432),database:decodeURIComponent(u.pathname.replace(/^\//,"")),user:decodeURIComponent(u.username),password:u.password?decodeURIComponent(u.password):undefined,ssl:{rejectUnauthorized:false},connectionTimeoutMillis:8000});
+const a = await pool.query(`SELECT id,title FROM assignments ORDER BY id`);
+const i = await pool.query(`SELECT count(*)::int n FROM assignment_items`);
+const g = await pool.query(`SELECT id,status FROM generation_jobs ORDER BY id DESC LIMIT 5`);
+console.log("assignments:", a.rows);
+console.log("assignment_items count:", i.rows[0].n);
+console.log("recent generation_jobs:", g.rows);
+await pool.end();

@@ -18,6 +18,8 @@ export interface GenOptions {
   examSys?: string;
   /** 考级级别 1-8 */
   examLevel?: number;
+  /** 题型数量覆盖（默认 单选15/判断10/编程2） */
+  batchCounts?: { choice?: number; judge?: number; program?: number };
   /** 可选：实时进度日志回调（用于 SSE 流式展示验题过程） */
   onProgress?: GenProgress;
 }
@@ -103,6 +105,12 @@ function fallbackExamRef(opts: GenOptions): string | null {
   if (!info) return null;
   const level = opts.examLevel ? ` ${opts.examLevel} 级` : "";
   return `参考 ${info.cn}${level} · 考点：${opts.knowledgePoint}`;
+}
+
+/** 落库用的考级字段（exam_sys / exam_level），未对标返回 null */
+function examFields(opts: GenOptions): { exam_sys: string | null; exam_level: number | null } {
+  if (!opts.examSys || opts.examSys === "none") return { exam_sys: null, exam_level: null };
+  return { exam_sys: opts.examSys, exam_level: opts.examLevel ?? null };
 }
 
 /** 考级要求段（注入 prompt），并要求每题输出 exam_ref */
@@ -205,7 +213,7 @@ async function callType(
   opts: GenOptions,
   headers?: Record<string, string>,
 ): Promise<unknown[]> {
-  const count = type === "choice" ? 15 : type === "judge" ? 10 : 2;
+  const count = opts.batchCounts?.[type] ?? (type === "choice" ? 15 : type === "judge" ? 10 : 2);
   const langCn =
     opts.language === "cpp"
       ? "C++"
@@ -303,6 +311,8 @@ function validateItem(
         answer,
         analysis,
         exam_ref: str(raw.exam_ref) || fallbackExamRef(opts) || undefined,
+        exam_sys: examFields(opts).exam_sys,
+        exam_level: examFields(opts).exam_level,
       },
     };
   }
@@ -328,6 +338,8 @@ function validateItem(
         answer,
         analysis,
         exam_ref: str(raw.exam_ref) || fallbackExamRef(opts) || undefined,
+        exam_sys: examFields(opts).exam_sys,
+        exam_level: examFields(opts).exam_level,
       },
     };
   }
@@ -373,6 +385,8 @@ function validateItem(
       time_limit_ms: 1000,
       memory_limit_mb: 256,
       exam_ref: str(raw.exam_ref) || fallbackExamRef(opts) || undefined,
+      exam_sys: examFields(opts).exam_sys,
+      exam_level: examFields(opts).exam_level,
     },
   };
 }

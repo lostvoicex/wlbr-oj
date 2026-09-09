@@ -28,13 +28,19 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: false, error: "请至少选择一道题目" });
 
   const store = getStore();
-  if (!(await store.classBelongsToTeacher(classId, au.id)))
-    return NextResponse.json({ ok: false, error: "无权对该班级布置任务" }, { status: 403 });
-  // 题目属主校验：只能布置自己题库的题
-  for (const qid of questionIds) {
-    if (!(await store.questionBelongsToTeacher(qid, au.id)))
-      return NextResponse.json({ ok: false, error: `题目 #${qid} 不属于你，不能布置` }, { status: 403 });
+  try {
+    if (!(await store.classBelongsToTeacher(classId, au.id)))
+      return NextResponse.json({ ok: false, error: "无权对该班级布置任务" }, { status: 403 });
+    // 题目属主校验：只能布置自己题库的题
+    for (const qid of questionIds) {
+      if (!(await store.questionBelongsToTeacher(qid, au.id)))
+        return NextResponse.json({ ok: false, error: `题目 #${qid} 不属于你，不能布置` }, { status: 403 });
+    }
+    const id = await store.createAssignment(au.id, classId, title, deadline, questionIds);
+    return NextResponse.json({ ok: true, id });
+  } catch (e) {
+    console.error("[assignments] 创建任务失败 classId=%s title=%s qids=%j", classId, title, questionIds);
+    console.error((e as Error)?.stack || String(e));
+    return NextResponse.json({ ok: false, error: "创建任务失败，请稍后再试" }, { status: 500 });
   }
-  const id = await store.createAssignment(au.id, classId, title, deadline, questionIds);
-  return NextResponse.json({ ok: true, id });
 }

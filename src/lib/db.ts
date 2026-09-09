@@ -166,6 +166,8 @@ export interface Question {
   status: string;
   created_at: string;
   exam_ref: string | null;
+  exam_sys: string | null;
+  exam_level: number | null;
 }
 
 interface InsertQuestionInput {
@@ -183,6 +185,8 @@ interface InsertQuestionInput {
   time_limit_ms?: number;
   memory_limit_mb?: number;
   exam_ref?: string;
+  exam_sys?: string;
+  exam_level?: number;
 }
 
 /* ------------------------- 工具 ------------------------- */
@@ -285,7 +289,10 @@ class Store {
         submit_count INT DEFAULT 0,
         correct_count INT DEFAULT 0,
         status TEXT NOT NULL DEFAULT 'active',
-        created_at TIMESTAMPTZ DEFAULT now()
+        created_at TIMESTAMPTZ DEFAULT now(),
+        exam_ref TEXT DEFAULT '',
+        exam_sys TEXT DEFAULT '',
+        exam_level INT
       );
       CREATE INDEX IF NOT EXISTS idx_questions_type ON questions(type);
       CREATE INDEX IF NOT EXISTS idx_questions_difficulty ON questions(difficulty);
@@ -345,6 +352,8 @@ class Store {
       ALTER TABLE questions ADD COLUMN IF NOT EXISTS teacher_id INT REFERENCES teachers(id) ON DELETE CASCADE;
       CREATE INDEX IF NOT EXISTS idx_questions_teacher ON questions(teacher_id);
       ALTER TABLE questions ADD COLUMN IF NOT EXISTS exam_ref TEXT;
+      ALTER TABLE questions ADD COLUMN IF NOT EXISTS exam_sys TEXT;
+      ALTER TABLE questions ADD COLUMN IF NOT EXISTS exam_level INT;
       CREATE INDEX IF NOT EXISTS idx_questions_created ON questions(created_at);
       CREATE TABLE IF NOT EXISTS assignments(
         id SERIAL PRIMARY KEY,
@@ -376,6 +385,17 @@ class Store {
       );
       CREATE INDEX IF NOT EXISTS idx_progress_assignment ON assignment_progress(assignment_id);
       CREATE INDEX IF NOT EXISTS idx_progress_student ON assignment_progress(student_id);
+      -- 幂等补齐列（应对历史表缺列：CREATE TABLE IF NOT EXISTS 不会为已存在表补列）
+      -- assignments
+      ALTER TABLE assignments ADD COLUMN IF NOT EXISTS title TEXT;
+      ALTER TABLE assignments ADD COLUMN IF NOT EXISTS deadline TIMESTAMPTZ;
+      ALTER TABLE assignments ADD COLUMN IF NOT EXISTS ended INT NOT NULL DEFAULT 0;
+      ALTER TABLE assignments ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT now();
+      -- assignment_items
+      ALTER TABLE assignment_items ADD COLUMN IF NOT EXISTS seq INT NOT NULL DEFAULT 0;
+      -- assignment_progress
+      ALTER TABLE assignment_progress ADD COLUMN IF NOT EXISTS is_correct INT NOT NULL DEFAULT 0;
+      ALTER TABLE assignment_progress ADD COLUMN IF NOT EXISTS finished_at TIMESTAMPTZ DEFAULT now();
       CREATE TABLE IF NOT EXISTS generation_jobs(
         id SERIAL PRIMARY KEY,
         teacher_id INT NOT NULL REFERENCES teachers(id) ON DELETE CASCADE,
@@ -1153,8 +1173,8 @@ class Store {
   ): Promise<{ id: number }> {
     await this.ensure();
     const r = await this.pool.query(
-      `INSERT INTO questions(teacher_id,type,language,knowledge_point,difficulty,title,stem,options,answer,analysis,reference_code,test_cases,time_limit_ms,memory_limit_mb,exam_ref)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
+      `INSERT INTO questions(teacher_id,type,language,knowledge_point,difficulty,title,stem,options,answer,analysis,reference_code,test_cases,time_limit_ms,memory_limit_mb,exam_ref,exam_sys,exam_level)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`,
       [
         teacherId,
         q.type,
@@ -1171,6 +1191,8 @@ class Store {
         q.time_limit_ms ?? 1000,
         q.memory_limit_mb ?? 256,
         q.exam_ref ?? "",
+        q.exam_sys ?? "",
+        q.exam_level != null ? q.exam_level : null,
       ],
     );
     return { id: num(r.rows[0].id) };
@@ -1198,6 +1220,8 @@ class Store {
       status: str(row.status),
       created_at: fmtDate(row.created_at),
       exam_ref: str(row.exam_ref) || null,
+      exam_sys: str(row.exam_sys) || null,
+      exam_level: row.exam_level != null ? num(row.exam_level) : null,
     };
   }
 

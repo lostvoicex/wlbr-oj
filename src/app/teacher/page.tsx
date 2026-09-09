@@ -486,10 +486,23 @@ function GenTab() {
     setResult(null);
     setLogs([{ level: "info", text: "🚀 开始出题，验题流水线启动…" }]);
     try {
+      // 题型复合档位 → {type, batchCounts}
+      const presets: Record<
+        string,
+        { type: string; batchCounts?: { choice?: number; judge?: number; program?: number } }
+      > = {
+        all: { type: "all" },
+        choice15: { type: "choice" },
+        choice5: { type: "choice", batchCounts: { choice: 5 } },
+        judge10: { type: "judge" },
+        judge5: { type: "judge", batchCounts: { judge: 5 } },
+        program2: { type: "program" },
+      };
+      const resolved = presets[form.type] || { type: "all" };
       const resp = await fetch("/api/teacher/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-teacher-token": token() },
-        body: JSON.stringify(form),
+        body: JSON.stringify({ ...form, type: resolved.type, batchCounts: resolved.batchCounts }),
       });
       const j = await resp.json().catch(() => null);
       if (!resp.ok || !j?.jobId) {
@@ -588,9 +601,11 @@ function GenTab() {
               className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
             >
               <option value="all">全部（单选15+判断10+编程2）</option>
-              <option value="choice">单选 ×15</option>
-              <option value="judge">判断 ×10</option>
-              <option value="program">编程 ×2</option>
+              <option value="choice15">单选 ×15</option>
+              <option value="choice5">单选 ×5</option>
+              <option value="judge10">判断 ×10</option>
+              <option value="judge5">判断 ×5</option>
+              <option value="program2">编程 ×2</option>
             </select>
           </div>
         </div>
@@ -606,7 +621,7 @@ function GenTab() {
             >
               <option value="none">不对标（通用难度）</option>
               <option value="gesp-cpp">GESP-C++（CCF）</option>
-              <option value="gesp-py">GESP-Python（CCF）</option>
+              <option value="gesp-python">GESP-Python（CCF）</option>
               <option value="cle-cpp">CLE-C++（电子学会）</option>
               <option value="cle-py">CLE-Python（电子学会）</option>
             </select>

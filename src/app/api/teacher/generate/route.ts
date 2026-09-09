@@ -22,6 +22,7 @@ export async function POST(req: NextRequest) {
     type?: "choice" | "judge" | "program" | "all";
     examSys?: string;
     examLevel?: number;
+    batchCounts?: { choice?: number; judge?: number; program?: number };
   };
   try {
     body = await req.json();
@@ -35,6 +36,7 @@ export async function POST(req: NextRequest) {
   const type = (body.type as "choice" | "judge" | "program" | "all") || "all";
   const examSys = (body.examSys || "none") as string;
   const examLevel = Number(body.examLevel) || undefined;
+  const batchCounts = body.batchCounts && typeof body.batchCounts === "object" ? body.batchCounts : undefined;
   if (!kp) {
     return NextResponse.json({ ok: false, error: "知识点不能为空" }, { status: 400 });
   }
@@ -53,6 +55,7 @@ export async function POST(req: NextRequest) {
     type,
     examSys,
     examLevel,
+    batchCounts,
     headers,
   });
   return NextResponse.json({ ok: true, jobId, alreadyRunning: false });
