@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { saveStudent, loadStudent } from "@/lib/session";
 import { api } from "@/lib/client";
 import { FetchError } from "@/components/error-boundary";
-import { BrandLogo, BRAND_NAME } from "@/components/brand";
+import { BrandLogoFull, BRAND_NAME } from "@/components/brand";
 
 interface Row {
   id: number;
@@ -101,7 +101,7 @@ export default function LoginPage() {
       <div className="mb-8 text-center">
         {/* Logo 位（占位）：明天替换为真实 logo 图片 */}
         <div className="mb-3 flex justify-center">
-          <BrandLogo size={72} variant="light" />
+          <BrandLogoFull height={72} />
         </div>
         <h1 className="text-3xl font-black text-white drop-shadow md:text-4xl">
           {BRAND_NAME}

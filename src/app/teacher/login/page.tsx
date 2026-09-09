@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { api } from "@/lib/client";
-import { BrandLogo, BRAND_NAME } from "@/components/brand";
+import { BrandLogoFull, BRAND_NAME } from "@/components/brand";
 
 export default function TeacherLogin() {
   const router = useRouter();
@@ -46,7 +46,7 @@ export default function TeacherLogin() {
       <div className="w-full max-w-sm rounded-3xl bg-white p-8 shadow-lg">
         <div className="mb-3 flex justify-center">
           {/* Logo 位（占位）：明天替换为真实 logo 图片 */}
-          <BrandLogo size={64} variant="white" />
+          <BrandLogoFull height={64} />
         </div>
         <h1 className="mb-1 text-center text-xl font-black text-slate-800">
           {BRAND_NAME} · 教师工作台

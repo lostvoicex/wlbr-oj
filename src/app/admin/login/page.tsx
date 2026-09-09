@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { BrandLogo, BRAND_NAME } from "@/components/brand";
+import { BrandLogoFull, BRAND_NAME } from "@/components/brand";
 import { api } from "@/lib/client";
 
 export default function AdminLoginPage() {
@@ -45,7 +45,7 @@ export default function AdminLoginPage() {
       </Link>
       <div className="w-full max-w-sm">
         <div className="flex flex-col items-center mb-8">
-          <BrandLogo size={64} />
+          <BrandLogoFull height={64} />
           <h1 className="mt-4 text-2xl font-extrabold text-gray-800">{BRAND_NAME}</h1>
           <p className="text-sm text-gray-500 mt-1">管理员登录 · 教师账号管理平台</p>
         </div>
