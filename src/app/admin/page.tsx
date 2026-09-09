@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BrandLogo, BRAND_NAME } from "@/components/brand";
 import { api } from "@/lib/client";
-import { fmtBJ } from "@/lib/utils";
+import { fmtBJ, fmtBJDate } from "@/lib/utils";
 
 /* ============================= 类型 ============================= */
 type Teacher = {
@@ -64,11 +64,13 @@ type QuestionRow = {
 };
 
 /* ============================= 工具 ============================= */
-const fmtTime = (iso?: string | null) =>
-  iso ? new Date(iso).toLocaleString("zh-CN", { hour12: false }) : "—";
+const fmtTime = (iso?: string | null) => {
+  const v = fmtBJ(iso);
+  return v ? v : "—";
+};
 
 function fmtDate(iso?: string) {
-  return iso ? new Date(iso).toLocaleDateString("zh-CN") : "";
+  return fmtBJDate(iso);
 }
 
 /* ============================= 主页面 ============================= */
@@ -154,11 +156,11 @@ const adminReq = (url: string) => {
 function groupArchiveDay(d: { generated: any[]; assignments: any[] } | null) {
   const map: Record<string, { date: string; questions: any[]; assignments: any[] }> = {};
   for (const q of d?.generated ?? []) {
-    const k = (q?.created_at || "").slice(0, 10) || "未标注日期";
+    const k = fmtBJDate(q?.created_at) || "未标注日期";
     (map[k] ??= { date: k, questions: [], assignments: [] }).questions.push(q);
   }
   for (const a of d?.assignments ?? []) {
-    const k = (a?.created_at || "").slice(0, 10) || "未标注日期";
+    const k = fmtBJDate(a?.created_at) || "未标注日期";
     (map[k] ??= { date: k, questions: [], assignments: [] }).assignments.push(a);
   }
   return Object.values(map).sort((x, y) => y.date.localeCompare(x.date));
@@ -554,7 +556,7 @@ function TeacherRowCard({
                           <div className="truncate font-medium text-gray-800">{q.title}</div>
                           <div className="text-xs text-gray-400">{q.examRef || "—"}</div>
                         </div>
-                        <span className="shrink-0 text-xs text-gray-400">{q.createdAt ?? ""}</span>
+                        <span className="shrink-0 text-xs text-gray-400">{fmtBJ(q.createdAt)}</span>
                       </div>
                     ))}
                   </div>

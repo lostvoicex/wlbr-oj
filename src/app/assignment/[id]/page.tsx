@@ -29,7 +29,7 @@ export default function AssignmentExamPage({
   params: Promise<{ id: string }>;
 }) {
   const router = useRouter();
-  const st = useStudent();
+  const { student: st, ready } = useStudent();
   const [aid, setAid] = useState<number>(0);
   const [assign, setAssign] = useState<any>(null);
   const [questions, setQuestions] = useState<PaperQ[]>([]);
@@ -67,8 +67,9 @@ export default function AssignmentExamPage({
   }, [st, aid]);
 
   useEffect(() => {
-    if (!st) router.replace("/");
-  }, [st, router]);
+    // 身份确认加载完成后，确实未登录才跳转（杜绝首帧 null 抢跑）
+    if (ready && !st) router.replace("/");
+  }, [st, ready, router]);
 
   useEffect(() => {
     (async () => {
@@ -80,6 +81,13 @@ export default function AssignmentExamPage({
   useEffect(() => {
     if (aid) load();
   }, [aid, load]);
+
+  if (!ready)
+    return (
+      <main className="min-h-screen bg-slate-50 p-6 text-center text-slate-400">
+        身份确认中…
+      </main>
+    );
 
   if (!st)
     return (

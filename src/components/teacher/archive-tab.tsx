@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { api } from "@/lib/client";
+import { fmtBJDate } from "@/lib/utils";
 
 const TYPE_LABEL: Record<string, string> = { choice: "单选", judge: "判断", program: "编程" };
 
@@ -43,13 +44,13 @@ export function ArchiveTab() {
       const asg: any[] = d?.assignments || [];
       const map = new Map<string, DayBlock>();
       for (const q of gen) {
-        const k = String(q.created_at || "").slice(0, 10);
+        const k = fmtBJDate(q.created_at);
         if (!k) continue;
         if (!map.has(k)) map.set(k, { date: k, questions: [], assignments: [] });
         map.get(k)!.questions.push(q);
       }
       for (const a of asg) {
-        const k = String(a.created_at || "").slice(0, 10);
+        const k = fmtBJDate(a.created_at);
         if (!k) continue;
         if (!map.has(k)) map.set(k, { date: k, questions: [], assignments: [] });
         map.get(k)!.assignments.push(a);

@@ -39,7 +39,7 @@ const TYPE_LABEL: Record<string, string> = {
 
 export default function StudentDashboard() {
   const router = useRouter();
-  const student = useStudent();
+  const { student, ready } = useStudent();
   const [tab, setTab] = useState<"tasks" | "bank" | "records" | "stats">("bank");
   const [questions, setQuestions] = useState<QItem[]>([]);
   const [tasks, setTasks] = useState<any[]>([]);
@@ -146,6 +146,7 @@ export default function StudentDashboard() {
     }
   }
 
+  if (!ready) return null;
   if (!student) return null;
   const st = stats || { total: 0, correct: 0, accuracy: 0, byType: [], byDifficulty: [] };
 
@@ -433,7 +434,7 @@ export default function StudentDashboard() {
                         </span>
                       </td>
                       <td className="py-2.5 text-xs text-slate-400">
-                        {r.createdAt}
+                        {fmtBJShort(r.createdAt)}
                       </td>
                     </tr>
                   ))}
