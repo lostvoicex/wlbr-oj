@@ -508,6 +508,7 @@ function GenTab() {
               <option value="gesp-cpp">GESP-C++（CCF）</option>
               <option value="gesp-py">GESP-Python（CCF）</option>
               <option value="cle-cpp">CLE-C++（电子学会）</option>
+              <option value="cle-py">CLE-Python（电子学会）</option>
             </select>
           </div>
           <div>
@@ -517,11 +518,14 @@ function GenTab() {
               onChange={(e) => setForm({ ...form, examLevel: Number(e.target.value) })}
               className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
             >
-              {[1, 2, 3, 4, 5, 6, 7, 8].map((lv) => (
-                <option key={lv} value={lv}>
-                  {lv} 级
-                </option>
-              ))}
+              {(() => {
+                const max = form.examSys === "cle-cpp" ? 10 : form.examSys === "cle-py" ? 6 : 8;
+                return Array.from({ length: max }, (_, i) => i + 1).map((lv) => (
+                  <option key={lv} value={lv}>
+                    {lv} 级
+                  </option>
+                ));
+              })()}
             </select>
           </div>
         </div>
