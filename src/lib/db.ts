@@ -711,21 +711,31 @@ class Store {
 
   async deleteClass(id: number): Promise<void> {
     await this.ensure();
-    // 级联清理该班任务及其小题、进度（兼容无 FK 级联的旧表）
-    await this.pool.query(`DELETE FROM assignment_progress WHERE assignment_id IN
-      (SELECT id FROM assignments WHERE class_id=$1)`, [id]);
-    await this.pool.query(`DELETE FROM assignment_items WHERE assignment_id IN
-      (SELECT id FROM assignments WHERE class_id=$1)`, [id]);
-    await this.pool.query(`DELETE FROM assignments WHERE class_id=$1`, [id]);
-    // 该班学生及其做题记录/统计/助教状态
-    await this.pool.query(`DELETE FROM submissions WHERE student_id IN
-      (SELECT id FROM students WHERE class_id=$1)`, [id]);
-    await this.pool.query(`DELETE FROM stats WHERE student_id IN
-      (SELECT id FROM students WHERE class_id=$1)`, [id]);
-    await this.pool.query(`DELETE FROM tutor_states WHERE student_id IN
-      (SELECT id FROM students WHERE class_id=$1)`, [id]);
-    await this.pool.query(`DELETE FROM students WHERE class_id=$1`, [id]);
-    await this.pool.query(`DELETE FROM classes WHERE id=$1`, [id]);
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      // 级联清理该班任务及其小题、进度（兼容无 FK 级联的旧表）—— 全部按 class_id / assignment_id 作用域
+      await client.query(`DELETE FROM assignment_progress WHERE assignment_id IN
+        (SELECT id FROM assignments WHERE class_id=$1)`, [id]);
+      await client.query(`DELETE FROM assignment_items WHERE assignment_id IN
+        (SELECT id FROM assignments WHERE class_id=$1)`, [id]);
+      await client.query(`DELETE FROM assignments WHERE class_id=$1`, [id]);
+      // 该班学生及其做题记录/统计/助教状态（submissions/stats/tutor_states 按 student_id 子查询，绝不按传入 id 直接作用）
+      await client.query(`DELETE FROM submissions WHERE student_id IN
+        (SELECT id FROM students WHERE class_id=$1)`, [id]);
+      await client.query(`DELETE FROM stats WHERE student_id IN
+        (SELECT id FROM students WHERE class_id=$1)`, [id]);
+      await client.query(`DELETE FROM tutor_states WHERE student_id IN
+        (SELECT id FROM students WHERE class_id=$1)`, [id]);
+      await client.query(`DELETE FROM students WHERE class_id=$1`, [id]);
+      await client.query(`DELETE FROM classes WHERE id=$1`, [id]);
+      await client.query("COMMIT");
+    } catch (e) {
+      await client.query("ROLLBACK");
+      throw e;
+    } finally {
+      client.release();
+    }
   }
 
   async getClassName(classId: number): Promise<string | null> {
@@ -784,10 +794,21 @@ class Store {
 
   async removeStudent(id: number): Promise<void> {
     await this.ensure();
-    await this.pool.query(`DELETE FROM submissions WHERE student_id=$1`, [id]);
-    await this.pool.query(`DELETE FROM stats WHERE student_id=$1`, [id]);
-    await this.pool.query(`DELETE FROM tutor_states WHERE student_id=$1`, [id]);
-    await this.pool.query(`DELETE FROM students WHERE id=$1`, [id]);
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      // 仅删除该学生本人的做题记录/统计/助教状态，最后删学生本人 —— 全部严格按 student_id=$1
+      await client.query(`DELETE FROM submissions WHERE student_id=$1`, [id]);
+      await client.query(`DELETE FROM stats WHERE student_id=$1`, [id]);
+      await client.query(`DELETE FROM tutor_states WHERE student_id=$1`, [id]);
+      await client.query(`DELETE FROM students WHERE id=$1`, [id]);
+      await client.query("COMMIT");
+    } catch (e) {
+      await client.query("ROLLBACK");
+      throw e;
+    } finally {
+      client.release();
+    }
   }
 
   /* ---------- 批量导入学生（班级内重名跳过） ---------- */
@@ -918,9 +939,22 @@ class Store {
     return !!r.rows.length;
   }
 
+  /** 删除任务：只清理该任务作用域下的小题/进度（assignment_*），绝不动 students/classes/questions。 */
   async deleteAssignment(assignmentId: number): Promise<void> {
     await this.ensure();
-    await this.pool.query(`DELETE FROM assignments WHERE id=$1`, [assignmentId]);
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(`DELETE FROM assignment_progress WHERE assignment_id=$1`, [assignmentId]);
+      await client.query(`DELETE FROM assignment_items WHERE assignment_id=$1`, [assignmentId]);
+      await client.query(`DELETE FROM assignments WHERE id=$1`, [assignmentId]);
+      await client.query("COMMIT");
+    } catch (e) {
+      await client.query("ROLLBACK");
+      throw e;
+    } finally {
+      client.release();
+    }
   }
 
   async setAssignmentEnded(
@@ -1279,12 +1313,28 @@ class Store {
     return r.rows.map((row) => this.rowToQuestion(row));
   }
 
+  /**
+   * 删除题目 —— 数据安全（P0）：软删除，仅 UPDATE questions.status='deleted'。
+   * 【铁律】本题删除链路严禁触碰 students 表 / 绝不 DELETE students。
+   * 采用软删除而非物理删除，学生与做题历史（submissions/stats/tutor_states）完整保留；
+   * questions→submissions/assignment_items/assignment_progress/generation_job_questions 的 FK 仅在物理删除时级联，软删除不触发。
+   */
   async deleteQuestion(id: number): Promise<void> {
     await this.ensure();
-    await this.pool.query(
-      `UPDATE questions SET status='deleted' WHERE id=$1`,
-      [id],
-    );
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(
+        `UPDATE questions SET status='deleted' WHERE id=$1`,
+        [id],
+      );
+      await client.query("COMMIT");
+    } catch (e) {
+      await client.query("ROLLBACK");
+      throw e;
+    } finally {
+      client.release();
+    }
   }
 
   /* ---------- AI 出题任务（后台异步） ---------- */
