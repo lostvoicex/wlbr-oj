@@ -1039,6 +1039,67 @@ class Store {
     return out;
   }
 
+  /** 管理员视角归档：出题+布置，可按 teacherId 过滤（传空=全平台） */
+  async adminArchive(teacherId?: number): Promise<{ generated: any[]; assignments: any[] }> {
+    await this.ensure();
+    const hasT = typeof teacherId === "number" && teacherId > 0;
+    const qw = hasT ? "WHERE q.teacher_id=$1 AND q.status='active'" : "WHERE q.status='active'";
+    const aw = hasT ? "WHERE a.teacher_id=$1" : "";
+    const qp = hasT ? [teacherId] : [];
+    const qR = await this.pool.query(
+      `SELECT q.id,q.type,q.language,q.difficulty,q.title,q.exam_ref,q.created_at,
+              t.name AS teacher_name
+       FROM questions q LEFT JOIN teachers t ON t.id=q.teacher_id
+       ${qw} ORDER BY q.created_at DESC`,
+      qp,
+    );
+    const aR = await this.pool.query(
+      `SELECT a.id,a.class_id,a.title,a.deadline,a.ended,a.created_at,
+              c.name AS class_name, t.name AS teacher_name,
+              (SELECT COUNT(*)::int FROM assignment_items ai WHERE ai.assignment_id=a.id) AS item_count
+       FROM assignments a JOIN classes c ON c.id=a.class_id JOIN teachers t ON t.id=a.teacher_id
+       ${aw} ORDER BY a.created_at DESC`,
+      hasT ? [teacherId] : [],
+    );
+    const generated = qR.rows.map((row: any) => ({
+      id: num(row.id),
+      type: str(row.type),
+      language: str(row.language),
+      difficulty: num(row.difficulty),
+      title: str(row.title) || "",
+      exam_ref: str(row.exam_ref) || null,
+      teacherName: str(row.teacher_name) || "",
+      created_at: fmtDate(row.created_at),
+    }));
+    const out: any[] = [];
+    for (const row of aR.rows) {
+      const aid = num(row.id);
+      const allStu = await this.studentsByClass(num(row.class_id));
+      const pr = await this.pool.query(
+        `SELECT student_id, COUNT(*)::int AS done FROM assignment_progress
+         WHERE assignment_id=$1 AND is_correct=1 GROUP BY student_id`,
+        [aid],
+      );
+      const total = num(row.item_count);
+      const stuCount = allStu.length;
+      const doneSum = pr.rows.reduce((s: number, x: any) => s + num(x.done), 0);
+      out.push({
+        id: aid,
+        class_id: num(row.class_id),
+        className: str(row.class_name),
+        teacherName: str(row.teacher_name) || "",
+        title: str(row.title),
+        item_count: total,
+        deadline: row.deadline ? fmtDate(row.deadline) : null,
+        ended: !!row.ended,
+        created_at: fmtDate(row.created_at),
+        studentCount: stuCount,
+        donePercent: total && stuCount ? Math.round((doneSum / (total * stuCount)) * 100) : 0,
+      });
+    }
+    return { generated, assignments: out };
+  }
+
   /* ---------- 题目 ---------- */
   async insertQuestion(
     q: InsertQuestionInput,
@@ -1368,12 +1429,14 @@ class Store {
   /* ---------- 管理员全局看板（只读，查全库，不带 teacher_id 过滤） ---------- */
   async adminOverview(): Promise<any> {
     await this.ensure();
-    const [teacher, cls, stu, q, sub] = await Promise.all([
+    const [teacher, cls, stu, q, sub, asg, asgActive] = await Promise.all([
       this.pool.query(`SELECT COUNT(*)::int c FROM teachers`),
       this.pool.query(`SELECT COUNT(*)::int c FROM classes`),
       this.pool.query(`SELECT COUNT(*)::int c FROM students`),
       this.pool.query(`SELECT COUNT(*)::int c FROM questions WHERE status='active'`),
       this.pool.query(`SELECT COUNT(*)::int c FROM submissions`),
+      this.pool.query(`SELECT COUNT(*)::int c FROM assignments`),
+      this.pool.query(`SELECT COUNT(*)::int c FROM assignments WHERE ended=false AND (deadline IS NULL OR deadline > now())`),
     ]);
     const [activeToday, activeWeek] = await Promise.all([
       this.pool.query(
@@ -1390,6 +1453,8 @@ class Store {
       studentCount: num(stu.rows[0].c),
       questionCount: num(q.rows[0].c),
       totalSubmissions: num(sub.rows[0].c),
+      totalAssignments: num(asg.rows[0].c),
+      activeAssignments: num(asgActive.rows[0].c),
       activeToday: num(activeToday.rows[0].c),
       activeWeek: num(activeWeek.rows[0].c),
     };
@@ -1441,6 +1506,24 @@ class Store {
        FROM questions WHERE teacher_id=$1 AND status='active' ORDER BY id ASC`,
       [teacherId],
     );
+    const aR = await this.pool.query(
+      `SELECT a.id, a.title, a.deadline, a.ended, a.class_id, c.name AS class_name,
+              (SELECT COUNT(*)::int FROM assignment_items ai WHERE ai.assignment_id=a.id) AS item_count,
+              (SELECT COUNT(*)::int FROM students s WHERE s.class_id=a.class_id) AS student_count,
+              (SELECT COUNT(DISTINCT student_id)::int FROM assignment_progress ap WHERE ap.assignment_id=a.id) AS submitted,
+              (SELECT COALESCE(AVG(d.done),0) FROM (
+                 SELECT s.id, COALESCE((SELECT COUNT(DISTINCT ap.question_id)::float
+                     FROM assignment_progress ap WHERE ap.assignment_id=a.id AND ap.student_id=s.id AND ap.is_correct=1),0) AS done
+                 FROM students s WHERE s.class_id=a.class_id) d) AS avg_done
+       FROM assignments a JOIN classes c ON c.id=a.class_id
+       WHERE a.teacher_id=$1 ORDER BY a.id DESC LIMIT 15`,
+      [teacherId],
+    );
+    const rqR = await this.pool.query(
+      `SELECT id, title, type, language, difficulty, exam_ref, created_at
+       FROM questions WHERE teacher_id=$1 AND status='active' ORDER BY id DESC LIMIT 15`,
+      [teacherId],
+    );
     return {
       teacher: { id: teacher.id, name: teacher.name, username: teacher.username, active: !!teacher.active },
       classes,
@@ -1451,6 +1534,31 @@ class Store {
         language: str(row.language),
         difficulty: num(row.difficulty),
         knowledge_point: str(row.knowledge_point),
+        createdAt: String(row.created_at),
+      })),
+      assignments: aR.rows.map((row) => {
+        const items = Math.max(1, num(row.item_count));
+        const rate = Math.max(0, Math.min(100, Math.round((num(row.avg_done) / items) * 100)));
+        return {
+          id: num(row.id),
+          title: str(row.title),
+          className: str(row.class_name),
+          classId: num(row.class_id),
+          itemCount: items,
+          studentCount: num(row.student_count),
+          submitted: num(row.submitted),
+          deadline: row.deadline ? String(row.deadline) : null,
+          ended: !!row.ended,
+          completionRate: rate,
+        };
+      }),
+      recentQuestions: rqR.rows.map((row) => ({
+        id: num(row.id),
+        title: str(row.title),
+        type: str(row.type),
+        language: str(row.language),
+        difficulty: num(row.difficulty),
+        examRef: row.exam_ref ? str(row.exam_ref) : null,
         createdAt: String(row.created_at),
       })),
     };

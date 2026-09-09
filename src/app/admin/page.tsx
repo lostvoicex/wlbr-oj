@@ -23,6 +23,8 @@ type Overview = {
   totalSubmissions: number;
   activeToday: number;
   activeWeek: number;
+  totalAssignments: number;
+  activeAssignments: number;
 };
 
 type TeacherRow = {
@@ -71,7 +73,7 @@ function fmtDate(iso?: string) {
 /* ============================= 主页面 ============================= */
 export default function AdminPage() {
   const router = useRouter();
-  const [tab, setTab] = useState<"overview" | "teachers">("overview");
+  const [tab, setTab] = useState<"overview" | "teachers" | "archive">("overview");
   const [authed, setAuthed] = useState(false);
 
   useEffect(() => {
@@ -99,6 +101,9 @@ export default function AdminPage() {
             <TabBtn active={tab === "teachers"} onClick={() => setTab("teachers")}>
               教师账号
             </TabBtn>
+            <TabBtn active={tab === "archive"} onClick={() => setTab("archive")}>
+              教学记录
+            </TabBtn>
             <button
               onClick={() => {
                 localStorage.removeItem("oj_admin");
@@ -112,7 +117,7 @@ export default function AdminPage() {
         </div>
       </header>
       <main className="max-w-6xl mx-auto px-4 py-6">
-        {tab === "overview" ? <OverviewTab /> : <TeachersTab />}
+        {tab === "overview" ? <OverviewTab /> : tab === "archive" ? <ArchivePanel /> : <TeachersTab />}
       </main>
     </div>
   );
@@ -143,6 +148,105 @@ const adminReq = (url: string) => {
   const t = localStorage.getItem("oj_admin") || "";
   return api<any>(url, { headers: { "x-admin-token": t } });
 };
+
+/* ============================= 教学记录（管理员筛选） ============================= */
+function groupArchiveDay(d: { generated: any[]; assignments: any[] } | null) {
+  const map: Record<string, { date: string; questions: any[]; assignments: any[] }> = {};
+  for (const q of d?.generated ?? []) {
+    const k = (q?.created_at || "").slice(0, 10) || "未标注日期";
+    (map[k] ??= { date: k, questions: [], assignments: [] }).questions.push(q);
+  }
+  for (const a of d?.assignments ?? []) {
+    const k = (a?.created_at || "").slice(0, 10) || "未标注日期";
+    (map[k] ??= { date: k, questions: [], assignments: [] }).assignments.push(a);
+  }
+  return Object.values(map).sort((x, y) => y.date.localeCompare(x.date));
+}
+
+function ArchivePanel() {
+  const [teachers, setTeachers] = useState<{ id: number; name: string }[]>([]);
+  const [sel, setSel] = useState("");
+  const [data, setData] = useState<{ generated: any[]; assignments: any[] } | null>(null);
+  const [state, setState] = useState("loading");
+
+  const load = useCallback(async () => {
+    setState("loading");
+    const r = await adminReq(`/api/admin/overview/archive?teacherId=${sel || ""}`);
+    if (r?.ok) {
+      setData((r.data ?? { generated: [], assignments: [] }) as { generated: any[]; assignments: any[] });
+      setState("ok");
+    } else setState("err");
+  }, [sel]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  useEffect(() => {
+    (async () => {
+      const t = await adminReq("/api/admin/overview/teachers");
+      const rows = (t?.data ?? []) as any[];
+      setTeachers(rows.map((x) => ({ id: x.id, name: x.name || x.username || `${x.id}` })));
+    })();
+  }, []);
+
+  const days = groupArchiveDay(data);
+  return (
+    <section className="space-y-4">
+      <div className="flex items-center gap-3">
+        <h2 className="text-lg font-bold text-slate-800">教学记录（按日期倒序）</h2>
+        <select
+          value={sel}
+          onChange={(e) => setSel(e.target.value)}
+          className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700"
+        >
+          <option value="">全部老师</option>
+          {teachers.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      {state === "loading" && <p className="text-sm text-slate-400">加载中…</p>}
+      {state === "err" && (
+        <p className="text-sm text-amber-600">
+          🌧️ 教学记录加载失败，<button className="underline" onClick={() => load()}>点此重试</button>
+        </p>
+      )}
+      {state === "ok" && !days.length && <p className="text-sm text-slate-400">暂无教学记录</p>}
+      {state === "ok" &&
+        days.map((day) => (
+          <div key={day.date} className="rounded-2xl bg-white p-4 shadow-sm">
+            <div className="mb-2 text-sm font-bold text-slate-700">
+              {day.date}
+              <span className="ml-2 text-xs font-normal text-slate-400">
+                出题 {day.questions.length} · 布置 {day.assignments.length}
+              </span>
+            </div>
+            {day.questions.map((q: any) => (
+              <div key={"q" + q.id} className="flex items-center gap-3 border-b border-dashed border-slate-100 py-2 text-sm last:border-0">
+                <span className="shrink-0 rounded-md bg-blue-50 px-2 py-0.5 text-xs font-semibold text-blue-600">{q.type}</span>
+                <span className="min-w-0 flex-1 truncate text-slate-700">{q.title}</span>
+                {q.exam_ref && <span className="hidden shrink-0 text-xs text-amber-600 sm:block">{q.exam_ref}</span>}
+                <span className="shrink-0 text-xs text-slate-400">{q.teacherName}</span>
+              </div>
+            ))}
+            {day.assignments.map((a: any) => (
+              <div key={"a" + a.id} className="flex items-center gap-3 border-b border-dashed border-slate-100 py-2 text-sm last:border-0">
+                <span className="shrink-0 rounded-md bg-violet-50 px-2 py-0.5 text-xs font-semibold text-violet-600">布置</span>
+                <span className="min-w-0 flex-1 truncate text-slate-700">
+                  「{a.title}」→ {a.className}
+                </span>
+                <span className="shrink-0 text-xs text-slate-400">{a.item_count ?? 0}题 / 完成 {a.donePercent ?? 0}%</span>
+                <span className="shrink-0 text-xs text-slate-400">{a.teacherName}</span>
+              </div>
+            ))}
+          </div>
+        ))}
+    </section>
+  );
+}
 
 /* ============================= 全局看板 ============================= */
 function OverviewTab() {
@@ -214,12 +318,14 @@ function OverviewTab() {
     <div className="space-y-6">
       {/* ---------- 全局总览卡片 ---------- */}
       <Section title="全局总览">
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-9 gap-3">
           <Stat title="教师总数" value={overview?.teacherCount ?? 0} />
           <Stat title="班级总数" value={overview?.classCount ?? 0} />
           <Stat title="学生总数" value={overview?.studentCount ?? 0} />
           <Stat title="题库题目" value={overview?.questionCount ?? 0} />
           <Stat title="累计提交" value={overview?.totalSubmissions ?? 0} />
+          <Stat title="累计任务" value={overview?.totalAssignments ?? 0} />
+          <Stat title="进行中任务" value={overview?.activeAssignments ?? 0} accent />
           <Stat title="今日活跃" value={overview?.activeToday ?? 0} accent />
           <Stat title="本周活跃" value={overview?.activeWeek ?? 0} accent />
         </div>
@@ -408,6 +514,44 @@ function TeacherRowCard({
                   {!detail.questions?.length && (
                     <span className="text-xs text-gray-400">尚未出题</span>
                   )}
+                </div>
+
+                <div className="mt-5">
+                  <h3 className="text-sm font-bold text-gray-700 mb-2">任务布置动态（{detail.assignments?.length ?? 0}）</h3>
+                  <div className="space-y-2">
+                    {!detail.assignments?.length && (
+                      <span className="text-xs text-gray-400">暂无任务</span>
+                    )}
+                    {detail.assignments?.map((t: any) => (
+                      <div key={t.id} className="flex items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2 text-sm">
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate font-semibold text-gray-800">{t.title}</div>
+                          <div className="text-xs text-gray-400">{t.className} · 截止 {t.deadline ?? "无"} · {t.item_count ?? 0} 题</div>
+                        </div>
+                        <span className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-1 text-xs font-semibold shadow-sm ${t.ended ? "bg-white text-gray-500" : "bg-emerald-50 text-emerald-600"}`}>
+                          {t.ended ? "已结束" : "进行中"} · 完成 {t.completionRate ?? 0}%
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="mt-5">
+                  <h3 className="text-sm font-bold text-gray-700 mb-2">出题动态（{detail.recentQuestions?.length ?? 0}）</h3>
+                  <div className="space-y-2">
+                    {!detail.recentQuestions?.length && (
+                      <span className="text-xs text-gray-400">暂无出题</span>
+                    )}
+                    {detail.recentQuestions?.map((q: any) => (
+                      <div key={q.id} className="flex items-center justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2 text-sm">
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate font-medium text-gray-800">{q.title}</div>
+                          <div className="text-xs text-gray-400">{q.exam_ref || "—"}</div>
+                        </div>
+                        <span className="shrink-0 text-xs text-gray-400">{q.createdAt ?? ""}</span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               </div>
             </>

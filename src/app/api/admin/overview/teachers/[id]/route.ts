@@ -15,6 +15,7 @@ export async function GET(
     if (!detail) return NextResponse.json({ ok: false, error: "教师不存在" }, { status: 404 });
     return NextResponse.json({ ok: true, ...detail });
   } catch (e) {
+    console.error("[adminTeacherDetail]", (e as Error)?.stack ?? e);
     return NextResponse.json({ ok: false, error: "加载失败，请稍后再试" }, { status: 500 });
   }
 }
