@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getStore, canStudentSeeQuestion, type TestCase } from "@/lib/db";
+import { requireStudentById } from "@/lib/auth";
 import { judgeProgram } from "@/lib/judge";
 
 export async function POST(request: NextRequest) {
@@ -7,6 +8,11 @@ export async function POST(request: NextRequest) {
   if (!studentId || !questionId || typeof code !== "string") {
     return NextResponse.json({ ok: false, error: "参数不完整" });
   }
+  if (!(await requireStudentById(Number(studentId))))
+    return NextResponse.json(
+      { ok: false, error: "登录已失效，请重新登录" },
+      { status: 401 }
+    );
   // 数据隔离：学生只能提交本班教师私有题库的题
   if (!(await canStudentSeeQuestion(Number(studentId), Number(questionId)))) {
     return NextResponse.json({ ok: false, error: "题目不存在" });

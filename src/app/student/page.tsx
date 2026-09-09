@@ -93,6 +93,25 @@ export default function StudentDashboard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [retryTick]);
 
+  // 返回列表时，自动滚动定位并高亮刚才做的题（?hl=<id>）
+  const [hlId, setHlId] = useState<number | null>(null);
+  useEffect(() => {
+    const hl = new URLSearchParams(window.location.search).get("hl");
+    if (hl) setHlId(Number(hl));
+  }, []);
+  useEffect(() => {
+    if (hlId === null) return;
+    const el = document.getElementById(`qcard-${hlId}`);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      el.classList.add("ring-4", "ring-indigo-300");
+      const t = window.setTimeout(() => {
+        el.classList.remove("ring-4", "ring-indigo-300");
+      }, 2400);
+      return () => window.clearTimeout(t);
+    }
+  }, [hlId, questions]);
+
   async function refreshRecords() {
     const s = loadStudent();
     if (!s) return;
@@ -328,7 +347,14 @@ export default function StudentDashboard() {
                 {questions.map((q) => (
                 <button
                   key={q.id}
-                  onClick={() => router.push(`/question/${q.id}`)}
+                  id={`qcard-${q.id}`}
+                  onClick={() => {
+                    // 记住当前筛选下的题目顺序，供单题页连做上一题/下一题
+                    try {
+                      sessionStorage.setItem("oj_q_order", JSON.stringify(questions.map((x) => x.id)));
+                    } catch {}
+                    router.push(`/question/${q.id}`);
+                  }}
                   className="group text-left rounded-2xl bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
                 >
                   <div className="mb-2 flex items-center justify-between">

@@ -39,6 +39,26 @@ export function AssignBlock({
   const [progressAid, setProgressAid] = useState<number>(0);
   const [progressRows, setProgressRows] = useState<any[]>([]);
   const [msg, setMsg] = useState("");
+  // 体验2：选题筛选与快捷批量
+  const [fType, setFType] = useState("all");
+  const [fDiff, setFDiff] = useState("all");
+  const [fLang, setFLang] = useState("all");
+  const [fKp, setFKp] = useState("all");
+  const [fExam, setFExam] = useState("all");
+  const [fKw, setFKw] = useState("");
+  const [newJobId, setNewJobId] = useState<number | null>(null);
+  const [newIds, setNewIds] = useState<number[]>([]);
+  const [loadingBank, setLoadingBank] = useState(false);
+  const kpList = Array.from(
+    new Set(banks.map((q) => q.knowledge_point).filter(Boolean)),
+  ) as string[];
+  const curFilter = () => ({
+    type: fType,
+    difficulty: fDiff,
+    language: fLang,
+    examRef: fExam,
+    keyword: fKw,
+  });
 
   function load() {
     tapi(`/api/teacher/assignments?classId=${clsId}`).then((d) =>
@@ -47,16 +67,50 @@ export function AssignBlock({
   }
   useEffect(load, [clsId]);
 
+  async function loadBank(filter: any = {}) {
+    setLoadingBank(true);
+    try {
+      const p = new URLSearchParams();
+      if (filter.type && filter.type !== "all") p.set("type", filter.type);
+      if (filter.difficulty && filter.difficulty !== "all")
+        p.set("difficulty", String(filter.difficulty));
+      if (filter.language && filter.language !== "all") p.set("language", filter.language);
+      if (filter.examRef && filter.examRef !== "all") p.set("examRef", filter.examRef);
+      if (filter.keyword && filter.keyword.trim()) p.set("q", filter.keyword.trim());
+      const d = await tapi<any>(`/api/teacher/questions?${p.toString()}`);
+      setBanks(d.questions || []);
+    } finally {
+      setLoadingBank(false);
+    }
+  }
   async function openCreate() {
     setShowCreate(true);
     setSel({});
     setDeadline("");
     setTitle("");
-    if (!banks.length) {
-      const d = await tapi<any>("/api/teacher/questions");
-      setBanks(d.questions || []);
-    }
+    setFType("all"); setFDiff("all"); setFLang("all"); setFKp("all"); setFExam("all"); setFKw("");
+    // 查询最近一次出题任务（用于「本次新题」快捷批量）
+    const st = await tapi<any>("/api/teacher/generate/status").catch(() => null);
+    const jid = st?.job?.id || null;
+    setNewJobId(jid);
+    if (jid) {
+      const nd = await tapi<any>(`/api/teacher/questions?jobId=${jid}`).catch(() => null);
+      setNewIds((nd?.questions || []).map((q: any) => q.id));
+    } else setNewIds([]);
+    if (!banks.length) await loadBank();
   }
+  const isNew = (id: number) => newJobId && newIds.includes(id);
+  const selCount = Object.values(sel).filter(Boolean).length;
+  const selectAll = () => {
+    const m = { ...sel };
+    banks.forEach((q) => (m[q.id] = true));
+    setSel(m);
+  };
+  const selectNew = () => {
+    const m = { ...sel };
+    banks.filter((q) => newIds.includes(q.id)).forEach((q) => (m[q.id] = true));
+    setSel(m);
+  };
   async function submit() {
     const qids = Object.keys(sel)
       .filter((k) => sel[Number(k)])
@@ -188,10 +242,122 @@ export function AssignBlock({
               className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
             />
             <label className="mt-3 block text-xs font-bold text-slate-500">
-              选择题目（已选 {Object.values(sel).filter(Boolean).length}）
+              选择题目（已选 <span className="text-orange-500">{selCount}</span> 题）
             </label>
-            <div className="mt-1 max-h-56 space-y-1 overflow-y-auto rounded-lg border border-slate-100 p-2">
-              {banks.length === 0 && (
+
+            {/* 已选 chips */}
+            {selCount > 0 && (
+              <div className="mt-2 flex flex-wrap gap-1.5 rounded-xl bg-orange-50 p-2">
+                {banks
+                  .filter((q) => sel[q.id])
+                  .map((q) => (
+                    <span
+                      key={q.id}
+                      className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-1 text-xs font-bold text-slate-700 shadow-sm"
+                    >
+                      <span className="text-orange-500">Q{q.id}</span>{" "}
+                      <span className="max-w-[10rem] truncate">{q.title}</span>
+                      <button
+                        onClick={() =>
+                          setSel((m) => ({ ...m, [q.id]: false }))
+                        }
+                        className="ml-0.5 text-slate-400 hover:text-rose-500"
+                        aria-label="移除"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+              </div>
+            )}
+
+            {/* 筛选栏 */}
+            <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+              <select
+                value={fType}
+                onChange={(e) => { setFType(e.target.value); loadBank({ ...curFilter(), type: e.target.value }); }}
+                className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs"
+              >
+                <option value="all">全部题型</option>
+                <option value="choice">单选</option>
+                <option value="judge">判断</option>
+                <option value="program">编程</option>
+              </select>
+              <select
+                value={fDiff}
+                onChange={(e) => { setFDiff(e.target.value); loadBank({ ...curFilter(), difficulty: e.target.value }); }}
+                className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs"
+              >
+                <option value="all">全部难度</option>
+                {[1, 2, 3, 4, 5].map((d) => (
+                  <option key={d} value={d}>难度 {d}</option>
+                ))}
+              </select>
+              <select
+                value={fLang}
+                onChange={(e) => { setFLang(e.target.value); loadBank({ ...curFilter(), language: e.target.value }); }}
+                className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs"
+              >
+                <option value="all">全部语言</option>
+                <option value="cpp">C++</option>
+                <option value="python">Python</option>
+              </select>
+              <select
+                value={fKp}
+                onChange={(e) => { setFKp(e.target.value); loadBank({ ...curFilter(), keyword: fKw }); }}
+                className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs"
+              >
+                <option value="all">全部知识点</option>
+                {kpList.map((k) => (
+                  <option key={k} value={k}>{k}</option>
+                ))}
+              </select>
+              <select
+                value={fExam}
+                onChange={(e) => { setFExam(e.target.value); loadBank({ ...curFilter(), examRef: e.target.value }); }}
+                className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs"
+              >
+                <option value="all">全部考级</option>
+                <option value="GESP-C++">GESP-C++</option>
+                <option value="GESP-Python">GESP-Python</option>
+                <option value="CLE-C++">CLE-C++</option>
+                <option value="CLE-Python">CLE-Python</option>
+                <option value="none">无考级</option>
+              </select>
+              <input
+                value={fKw}
+                onChange={(e) => setFKw(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") loadBank({ ...curFilter(), keyword: fKw });
+                }}
+                placeholder="标题关键词"
+                className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs"
+              />
+            </div>
+
+            {/* 快捷批量 */}
+            <div className="mt-2 flex flex-wrap gap-2">
+              {newJobId ? (
+                <button
+                  onClick={selectNew}
+                  className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-black text-emerald-600 hover:bg-emerald-200"
+                >
+                  全选本次新题（{newIds.length} 道）
+                </button>
+              ) : null}
+              <button
+                onClick={selectAll}
+                className="rounded-full bg-slate-200 px-3 py-1 text-xs font-black text-slate-600 hover:bg-slate-300"
+              >
+                全选筛选结果（{banks.length} 道）
+              </button>
+            </div>
+
+            <div className="mt-2 max-h-64 space-y-1 overflow-y-auto rounded-lg border border-slate-100 p-2">
+              {loadingBank && (
+                <p className="p-2 text-center text-xs text-slate-400">加载中…</p>
+              )}
+              {!loadingBank && banks.length === 0 && (
                 <p className="p-2 text-center text-xs text-slate-400">
                   题库还没有题目，先去「AI 出题」生成几道吧
                 </p>
@@ -211,7 +377,14 @@ export function AssignBlock({
                   <span className="rounded bg-blue-100 px-1.5 py-0.5 text-xs font-bold text-blue-600">
                     {TYPE_LABEL[q.type]}
                   </span>
-                  <span className="truncate text-slate-700">{q.title}</span>
+                  <span className={`truncate ${isNew(q.id) ? "font-bold text-slate-800" : "text-slate-700"}`}>
+                    {q.title}
+                  </span>
+                  {isNew(q.id) && (
+                    <span className="ml-auto shrink-0 rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-black text-emerald-600">
+                      NEW
+                    </span>
+                  )}
                 </label>
               ))}
             </div>

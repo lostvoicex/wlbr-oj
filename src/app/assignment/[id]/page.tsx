@@ -174,6 +174,8 @@ export default function AssignmentExamPage({
     做错: { txt: "✗", cls: "bg-red-400 text-white" },
   };
 
+  const isLast = idx === questions.length - 1;
+
   return (
     <main className="min-h-screen bg-slate-50">
       <header className="bg-gradient-to-r from-indigo-500 to-violet-500 px-5 py-3 text-white">
@@ -447,25 +449,48 @@ export default function AssignmentExamPage({
           </div>
         )}
 
-        {/* 上一题 / 下一题 */}
-        <div className="mt-5 flex items-center justify-between">
+        {/* 底部预留空隙（被固定导航条覆盖） */}
+        <div className="h-24"></div>
+      </div>
+
+      {/* 底部固定 上一题/下一题 导航条 */}
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 px-5 py-3 backdrop-blur">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
           <button
             onClick={() => goto(idx - 1)}
             disabled={idx === 0}
-            className="rounded-2xl bg-white px-6 py-3 text-base font-black text-slate-600 shadow-sm transition hover:-translate-y-0.5 disabled:opacity-40"
+            className="rounded-2xl bg-slate-100 px-5 py-3 text-base font-black text-slate-600 shadow-sm transition hover:-translate-y-0.5 disabled:opacity-40"
           >
             ⬅️ 上一题
           </button>
           <span className="text-sm font-bold text-slate-400">
             {idx + 1} / {questions.length}
           </span>
-          <button
-            onClick={() => goto(idx + 1)}
-            disabled={idx === questions.length - 1}
-            className="rounded-2xl bg-orange-400 px-6 py-3 text-base font-black text-white shadow transition hover:-translate-y-0.5 disabled:opacity-40"
-          >
-            下一题 闯关 ➡️
-          </button>
+          {isLast && solved[cur.id] ? (
+            <button
+              onClick={() => setShowOverview(true)}
+              className="flex-1 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 px-6 py-3 text-lg font-black text-white shadow transition hover:-translate-y-0.5"
+            >
+              🎉 整卷完成！
+            </button>
+          ) : (
+            <button
+              onClick={() => (isLast ? setShowOverview(true) : goto(idx + 1))}
+              className={`flex-1 rounded-2xl px-6 py-3 text-lg font-black text-white shadow transition hover:-translate-y-0.5 ${
+                idx === questions.length - 1
+                  ? "bg-amber-400"
+                  : solved[cur.id]
+                    ? "bg-green-500"
+                    : "bg-indigo-500"
+              }`}
+            >
+              {isLast
+                ? "🎉 整卷完成！"
+                : solved[cur.id]
+                  ? "下一题 →"
+                  : "下一题 →"}
+            </button>
+          )}
         </div>
       </div>
 

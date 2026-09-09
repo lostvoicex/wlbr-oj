@@ -122,3 +122,36 @@ export async function requireTeacher(
 ): Promise<boolean> {
   return !!(await authTeacher(request));
 }
+
+export type StudentAuth = { id: number; classId: number };
+
+/**
+ * 校验学生身份（会话 studentId），若学生或所在班级已被删除/停用则返回 null（调用方应回 401）。
+ * 学生端走会话，不是 HMAC token，但同样需要在账号被删后阻止放行并引导重新登录。
+ */
+export async function requireStudent(
+  request: NextRequest,
+): Promise<StudentAuth | null> {
+  const raw = request.nextUrl.searchParams.get("studentId");
+  const id = Number(raw || "0");
+  if (!id) return null;
+  const store = getStore();
+  const student = await store.getStudent(id);
+  // 学生已删除 → 拒绝
+  if (!student) return null;
+  // 所在班级已删除 → 拒绝
+  const cls = await store.getClass(student.class_id);
+  if (!cls) return null;
+  return { id, classId: Number(student.class_id) };
+}
+
+export async function requireStudentById(
+  studentId: number,
+): Promise<StudentAuth | null> {
+  const store = getStore();
+  const student = await store.getStudent(studentId);
+  if (!student) return null;
+  const cls = await store.getClass(student.class_id);
+  if (!cls) return null;
+  return { id: studentId, classId: Number(student.class_id) };
+}

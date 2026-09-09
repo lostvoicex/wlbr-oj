@@ -1,9 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getStore } from "@/lib/db";
+import { requireStudent } from "@/lib/auth";
 
 export async function GET(request: NextRequest) {
   const sp = request.nextUrl.searchParams;
   const studentId = Number(sp.get("studentId") || "0");
+  if (studentId && !(await requireStudent(request)))
+    return NextResponse.json(
+      { ok: false, error: "登录已失效，请重新登录" },
+      { status: 401 }
+    );
   const store = getStore();
   const solved = studentId
     ? await store.solvedQuestionIds(studentId)

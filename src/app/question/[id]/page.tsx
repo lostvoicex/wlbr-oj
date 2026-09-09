@@ -80,6 +80,21 @@ export default function AnswerPage() {
     analysis?: string;
   } | null>(null);
 
+  // 连做：读取列表页存下的有序题目 id，计算上一题/下一题
+  const [order, setOrder] = useState<number[]>([]);
+  useEffect(() => {
+    try {
+      const raw = window.sessionStorage.getItem("oj_q_order");
+      const arr: number[] = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(arr) && arr.length) setOrder(arr);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+  const idx = order.indexOf(id);
+  const prevId = idx > 0 ? order[idx - 1] : null;
+  const nextId = idx >= 0 && idx < order.length - 1 ? order[idx + 1] : null;
+
   useEffect(() => {
     if (!loadStudent()) {
       router.replace("/");
@@ -435,6 +450,43 @@ export default function AnswerPage() {
         }
         judgeDetail={q.type === "program" && judge ? judge.detail : undefined}
       />
+
+      {(prevId || nextId) && (
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 px-5 py-3 backdrop-blur">
+          <div className="mx-auto flex max-w-2xl items-center gap-3">
+            <button
+              onClick={() =>
+                prevId !== null &&
+                router.push(`/question/${prevId}?lang=${lang}`)
+              }
+              disabled={prevId === null}
+              className="flex-1 rounded-xl bg-slate-100 px-4 py-3 text-sm font-bold text-slate-700 transition hover:bg-slate-200 disabled:opacity-40"
+            >
+              ← 上一题
+            </button>
+            <button
+              onClick={() => router.push(`/student?hl=${q.id}`)}
+              className="rounded-xl bg-slate-50 px-4 py-3 text-sm font-bold text-slate-500 transition hover:bg-slate-100"
+            >
+              返回题库
+            </button>
+            <button
+              onClick={() =>
+                nextId !== null &&
+                router.push(`/question/${nextId}?lang=${lang}`)
+              }
+              disabled={nextId === null}
+              className={`flex-1 rounded-xl px-4 py-3 text-sm font-black text-white transition disabled:opacity-40 ${
+                judge?.correct
+                  ? "bg-emerald-500 hover:bg-emerald-600"
+                  : "bg-indigo-500 hover:bg-indigo-600"
+              }`}
+            >
+              下一题 →
+            </button>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

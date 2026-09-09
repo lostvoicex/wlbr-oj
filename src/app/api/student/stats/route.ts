@@ -1,10 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getStore } from "@/lib/db";
+import { requireStudent } from "@/lib/auth";
 
 export async function GET(request: NextRequest) {
   const studentId = Number(
     request.nextUrl.searchParams.get("studentId") || "0"
   );
+  if (studentId && !(await requireStudent(request)))
+    return NextResponse.json(
+      { ok: false, error: "登录已失效，请重新登录" },
+      { status: 401 }
+    );
   const store = getStore();
   if (!studentId) return NextResponse.json({ error: "缺少学生ID" });
   const stats = await store.studentStats(studentId);

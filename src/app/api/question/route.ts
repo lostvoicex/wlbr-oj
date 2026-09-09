@@ -1,11 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getStore } from "@/lib/db";
+import { requireStudent } from "@/lib/auth";
 
 export async function GET(request: NextRequest) {
   const id = Number(request.nextUrl.searchParams.get("id") || "0");
   const studentId = Number(
     request.nextUrl.searchParams.get("studentId") || "0"
   );
+  // 学生身份失效（被删除）→ 401 引导重新登录
+  if (studentId && !(await requireStudent(request)))
+    return NextResponse.json(
+      { ok: false, error: "登录已失效，请重新登录" },
+      { status: 401 }
+    );
   const store = getStore();
   const q = await store.getQuestion(id);
   if (!q) return NextResponse.json({ ok: false, error: "题目不存在" });

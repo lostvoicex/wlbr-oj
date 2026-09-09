@@ -32,6 +32,47 @@ async function tapi<T = any>(url: string, options: RequestInit = {}) {
   });
 }
 
+/** 全站导航栏「AI 出题中」提示条：出题任务在途时在顶部显示，点击回出题页。 */
+function GenRunningBanner({ onJump }: { onJump: () => void }) {
+  const [running, setRunning] = useState(false);
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    let timer: any = null;
+    (async () => {
+      const d = await tapi<any>("/api/teacher/generate/status").catch(() => null);
+      if (!alive) return;
+      const isRunning = !!d?.running || d?.job?.status === "running";
+      setRunning(isRunning);
+      setCount(d?.job?.insertedCount || 0);
+      if (isRunning) {
+        timer = setInterval(async () => {
+          const r = await tapi<any>("/api/teacher/generate/status").catch(() => null);
+          if (!alive) return;
+          const still = !!r?.running || r?.job?.status === "running";
+          setRunning(still);
+          setCount(r?.job?.insertedCount || 0);
+          if (!still) clearInterval(timer);
+        }, 3000);
+      }
+    })();
+    return () => {
+      alive = false;
+      if (timer) clearInterval(timer);
+    };
+  }, []);
+  if (!running) return null;
+  return (
+    <button
+      onClick={onJump}
+      className="flex w-full items-center justify-center gap-2 bg-emerald-500 px-4 py-1.5 text-sm font-bold text-white hover:bg-emerald-600"
+    >
+      <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-white" />
+      🤖 AI 出题中…已入库 {count} 道　点击回到出题页
+    </button>
+  );
+}
+
 export default function TeacherAdmin() {
   const router = useRouter();
   const [authed, setAuthed] = useState(false);
@@ -65,6 +106,7 @@ export default function TeacherAdmin() {
             退出
           </button>
         </div>
+        <GenRunningBanner onJump={() => setTab("gen")} />
       </header>
       <div className="mx-auto max-w-6xl px-5 py-5">
         <div className="mb-4 flex gap-2">
@@ -352,6 +394,14 @@ function GenTab() {
   const [result, setResult] = useState<any>(null);
   const [logs, setLogs] = useState<{ level: string; text: string }[]>([]);
   const logRef = React.useRef<HTMLDivElement>(null);
+  const jobIdRef = React.useRef<number | null>(null);
+  // 全局出题进度（供导航栏提示条 & GenTab 续接）
+  const [jobState, setJobState] = useState<{
+    running: boolean;
+    status: string;
+    insertedCount: number;
+    jobId: number | null;
+  }>({ running: false, status: "none", insertedCount: 0, jobId: null });
 
   useEffect(() => {
     tapi("/api/teacher/llm-status").then((d) => setStatus(d));
@@ -361,6 +411,75 @@ function GenTab() {
   useEffect(() => {
     logRef.current?.scrollTo({ top: logRef.current.scrollHeight, behavior: "smooth" });
   }, [logs]);
+
+  // 解析 job.log 为行数组
+  function parseLog(raw: string | null | undefined): { level: string; text: string }[] {
+    return (raw || "")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => ({
+        level: line.includes("✅") ? "ok" : line.includes("❌") ? "fail" : "info",
+        text: line,
+      }));
+  }
+
+  // 轮询任务状态：running 时续接日志；done/failed 展示最终结果
+  const poll = React.useCallback(
+    async (jobId?: number | null) => {
+      const q = jobId ? `?jobId=${jobId}` : "";
+      const d = await tapi(`/api/teacher/generate/status${q}`);
+      const job = d?.job;
+      if (!job) {
+        setJobState({ running: false, status: "none", insertedCount: 0, jobId: null });
+        setRunning(false);
+        return;
+      }
+      jobIdRef.current = job.id;
+      const isRunning = !!d?.running || job.status === "running";
+      setJobState({
+        running: isRunning,
+        status: job.status,
+        insertedCount: job.insertedCount || 0,
+        jobId: job.id,
+      });
+      setLogs(parseLog(job.log));
+      setRunning(isRunning);
+      if (!isRunning) {
+        setResult(
+          job.status === "done"
+            ? {
+                ok: true,
+                inserted: job.inserted || [],
+                failures: job.failures || [],
+                insertedCount: job.insertedCount || 0,
+                failureCount: job.failureCount || 0,
+              }
+            : { ok: false, error: job.error || "出题任务失败，请重试" },
+        );
+      }
+      return isRunning;
+    },
+    [],
+  );
+
+  // 进入出题页：自动续接上次任务状态
+  useEffect(() => {
+    let alive = true;
+    let timer: any = null;
+    (async () => {
+      const isRunning = await poll();
+      if (isRunning && alive) {
+        timer = setInterval(async () => {
+          const still = await poll(jobIdRef.current);
+          if (!still && alive) clearInterval(timer);
+        }, 2000);
+      }
+    })();
+    return () => {
+      alive = false;
+      if (timer) clearInterval(timer);
+    };
+  }, [poll]);
 
   async function generate() {
     setRunning(true);
@@ -372,50 +491,31 @@ function GenTab() {
         headers: { "Content-Type": "application/json", "x-teacher-token": token() },
         body: JSON.stringify(form),
       });
-      if (!resp.ok || !resp.body) {
-        const j = await resp.json().catch(() => null);
+      const j = await resp.json().catch(() => null);
+      if (!resp.ok || !j?.jobId) {
         setResult({ ok: false, error: j?.error || "出题请求失败，请稍后重试" });
+        setRunning(false);
         return;
       }
-      const reader = resp.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const parts = buffer.split("\n\n");
-        buffer = parts.pop() || "";
-        for (const part of parts) {
-          const lines = part.split("\n");
-          const ev = lines.find((l) => l.startsWith("event:"))?.slice(6).trim() || "message";
-          const dataLine = lines.find((l) => l.startsWith("data:"))?.slice(5).trim();
-          if (!dataLine) continue;
-          let data: any;
-          try {
-            data = JSON.parse(dataLine);
-          } catch {
-            continue;
-          }
-          if (ev === "log") {
-            setLogs((prev) => [...prev, { level: data.level, text: data.text }]);
-          } else if (ev === "done") {
-            setResult(data);
-          } else if (ev === "error") {
-            setResult(data);
-            setLogs((prev) => [
-              ...prev,
-              { level: "fail", text: data.llmError ? `⚠️ ${data.error}` : `⚠️ ${data.error}` },
-            ]);
-          }
-        }
-      }
+      jobIdRef.current = j.jobId;
+      setJobState((s) => ({ ...s, running: true, status: "running", jobId: j.jobId }));
+      // 后台任务已异步启动，轮询续接日志
+      let timer: any = setInterval(async () => {
+        const still = await poll(jobIdRef.current);
+        if (!still) clearInterval(timer);
+      }, 2000);
+      // 立即续接一次已有日志
+      poll(jobIdRef.current);
     } catch (e: any) {
       setResult({ ok: false, error: "网络开小差啦，请稍后重试" });
-    } finally {
       setRunning(false);
     }
   }
+
+  // 切换出题页时若在途，同步给全局 jobState
+  useEffect(() => {
+    if (running) jobIdRef.current && poll(jobIdRef.current);
+  }, [running, poll]);
 
   const logColor: Record<string, string> = {
     info: "text-slate-600",

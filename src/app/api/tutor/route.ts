@@ -3,10 +3,13 @@ import { tutorTurn } from "@/lib/tutor";
 import { getForwardHeaders } from "@/lib/forward";
 import { LlmError } from "@/lib/llm";
 import { canStudentSeeQuestion } from "@/lib/db";
+import { requireStudent } from "@/lib/auth";
 
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
+    if (!(await requireStudent(request)))
+      return NextResponse.json({ ok: false, code: "NO_ACCESS", reply: "登录已失效，请重新登录。", level: body.level, history: [] }, { status: 401 });
     if (!(await canStudentSeeQuestion(Number(body.studentId), Number(body.questionId)))) {
       return NextResponse.json({ ok: false, code: "NO_ACCESS", reply: "这道题好像不在你的习题册里。", level: body.level, history: [] }, { status: 200 });
     }

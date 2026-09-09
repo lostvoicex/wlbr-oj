@@ -233,6 +233,8 @@ class Store {
         try {
           await this.migrate();
           await this.seed();
+          // 服务重启后，把上次遗留的 running 出题任务标记为 failed（最近结果保留）
+          await this.failStaleGenerationJobs();
           return;
         } catch (e: any) {
           const code = e?.code;
@@ -374,6 +376,31 @@ class Store {
       );
       CREATE INDEX IF NOT EXISTS idx_progress_assignment ON assignment_progress(assignment_id);
       CREATE INDEX IF NOT EXISTS idx_progress_student ON assignment_progress(student_id);
+      CREATE TABLE IF NOT EXISTS generation_jobs(
+        id SERIAL PRIMARY KEY,
+        teacher_id INT NOT NULL REFERENCES teachers(id) ON DELETE CASCADE,
+        status TEXT NOT NULL DEFAULT 'running',
+        mode TEXT NOT NULL DEFAULT 'general',
+        params TEXT NOT NULL DEFAULT '',
+        log TEXT NOT NULL DEFAULT '',
+        inserted TEXT NOT NULL DEFAULT '[]',
+        failures TEXT NOT NULL DEFAULT '[]',
+        inserted_count INT NOT NULL DEFAULT 0,
+        failure_count INT NOT NULL DEFAULT 0,
+        error TEXT DEFAULT '',
+        created_at TIMESTAMPTZ DEFAULT now(),
+        updated_at TIMESTAMPTZ DEFAULT now(),
+        finished_at TIMESTAMPTZ
+      );
+      CREATE INDEX IF NOT EXISTS idx_generation_jobs_teacher ON generation_jobs(teacher_id);
+      CREATE INDEX IF NOT EXISTS idx_generation_jobs_status ON generation_jobs(status);
+      CREATE TABLE IF NOT EXISTS generation_job_questions(
+        job_id INT NOT NULL REFERENCES generation_jobs(id) ON DELETE CASCADE,
+        question_id INT NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
+        seq INT NOT NULL DEFAULT 0,
+        PRIMARY KEY(job_id, question_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_gjq_job ON generation_job_questions(job_id);
     `);
   }
 
@@ -402,13 +429,25 @@ class Store {
     if (!(await this.getSetting("teacher_password_hash"))) {
       await this.setSetting("teacher_password_hash", hashPassword(process.env.TEACHER_PASSWORD || "oj2026"));
     }
-    // 演示班（含班级码，归属演示教师）
-    const c = await this.pool.query(`SELECT COUNT(*)::int AS c FROM classes`);
-    if (!c.rows[0].c) {
+    // 演示班（含班级码，归属演示教师）——幂等补齐：演示班被误删时自动重建，已存在则不重复
+    const dm = await this.pool.query(`SELECT id FROM classes WHERE name=$1`, ["启蒙一班 · 演示班"]);
+    const demoClassId = dm.rows.length ? num(dm.rows[0].id) : null;
+    if (demoClassId === null) {
       const code = await this.genClassCode();
       const cid = await this.createClass("启蒙一班 · 演示班", demoTeacherId!, code);
       for (const nm of ["小阳", "小宇", "小涵", "小艺"]) {
         await this.addStudent(cid, nm, hashPassword("123456"));
+      }
+    } else {
+      // 演示班存在但学生可能被误删：逐个补齐（仅当该班缺少对应姓名时才补）
+      for (const nm of ["小阳", "小宇", "小涵", "小艺"]) {
+        const ex = await this.pool.query(
+          `SELECT 1 FROM students WHERE class_id=$1 AND name=$2`,
+          [demoClassId, nm],
+        );
+        if (!ex.rows.length) {
+          await this.addStudent(demoClassId, nm, hashPassword("123456"));
+        }
       }
     }
     // 回填：历史遗留班级（无 teacher_id）挂到演示教师
@@ -652,6 +691,13 @@ class Store {
 
   async deleteClass(id: number): Promise<void> {
     await this.ensure();
+    // 级联清理该班任务及其小题、进度（兼容无 FK 级联的旧表）
+    await this.pool.query(`DELETE FROM assignment_progress WHERE assignment_id IN
+      (SELECT id FROM assignments WHERE class_id=$1)`, [id]);
+    await this.pool.query(`DELETE FROM assignment_items WHERE assignment_id IN
+      (SELECT id FROM assignments WHERE class_id=$1)`, [id]);
+    await this.pool.query(`DELETE FROM assignments WHERE class_id=$1`, [id]);
+    // 该班学生及其做题记录/统计/助教状态
     await this.pool.query(`DELETE FROM submissions WHERE student_id IN
       (SELECT id FROM students WHERE class_id=$1)`, [id]);
     await this.pool.query(`DELETE FROM stats WHERE student_id IN
@@ -1215,6 +1261,191 @@ class Store {
       `UPDATE questions SET status='deleted' WHERE id=$1`,
       [id],
     );
+  }
+
+  /* ---------- AI 出题任务（后台异步） ---------- */
+  /** 新建出题任务，返回 jobId。mode=general 自由出题 / assignment 任务选题用。 */
+  async createGenerationJob(teacherId: number, params: any): Promise<number> {
+    await this.ensure();
+    const r = await this.pool.query(
+      `INSERT INTO generation_jobs(teacher_id,status,params)
+       VALUES($1,'running',$2) RETURNING id`,
+      [teacherId, JSON.stringify(params || {})],
+    );
+    return num(r.rows[0].id);
+  }
+
+  async getGenerationJob(jobId: number, teacherId?: number): Promise<any | null> {
+    await this.ensure();
+    const r = teacherId
+      ? await this.pool.query(
+          `SELECT * FROM generation_jobs WHERE id=$1 AND teacher_id=$2`,
+          [jobId, teacherId],
+        )
+      : await this.pool.query(`SELECT * FROM generation_jobs WHERE id=$1`, [jobId]);
+    return r.rows[0] ? this.rowToJob(r.rows[0]) : null;
+  }
+
+  async latestGenerationJob(teacherId: number): Promise<any | null> {
+    await this.ensure();
+    const r = await this.pool.query(
+      `SELECT * FROM generation_jobs WHERE teacher_id=$1 ORDER BY id DESC LIMIT 1`,
+      [teacherId],
+    );
+    return r.rows[0] ? this.rowToJob(r.rows[0]) : null;
+  }
+
+  /** 追加日志行。 */
+  async appendJobLog(jobId: number, line: string): Promise<void> {
+    await this.pool.query(
+      `UPDATE generation_jobs SET log = log || $2, updated_at = now() WHERE id=$1`,
+      [jobId, line + "\n"],
+    );
+  }
+
+  async finishGenerationJob(
+    jobId: number,
+    status: "done" | "failed",
+    inserted: any[],
+    failures: any[],
+    error?: string,
+  ): Promise<void> {
+    await this.pool.query(
+      `UPDATE generation_jobs
+       SET status=$2, inserted=$3, failures=$4,
+           inserted_count=$5, failure_count=$6, error=$7,
+           finished_at=now(), updated_at=now()
+       WHERE id=$1`,
+      [
+        jobId,
+        status,
+        JSON.stringify(inserted || []),
+        JSON.stringify(failures || []),
+        (inserted || []).length,
+        (failures || []).length,
+        error || "",
+      ],
+    );
+  }
+
+  /** 记录某任务本次入库的题目（用于“全选本次新题”）。 */
+  async recordGenerationJobQuestions(jobId: number, questionIds: number[]): Promise<void> {
+    if (!questionIds.length) return;
+    await this.ensure();
+    const q = questionIds.map((_, i) => `($1,$${i + 2},0)`).join(",");
+    await this.pool.query(
+      `INSERT INTO generation_job_questions(job_id,question_id,seq) VALUES ${q}
+       ON CONFLICT (job_id,question_id) DO NOTHING`,
+      [jobId, ...questionIds],
+    );
+  }
+
+  async generationJobQuestionIds(jobId: number): Promise<number[]> {
+    await this.ensure();
+    const r = await this.pool.query(
+      `SELECT question_id FROM generation_job_questions WHERE job_id=$1 ORDER BY seq ASC, question_id ASC`,
+      [jobId],
+    );
+    return r.rows.map((row) => num(row.question_id));
+  }
+
+  /** 将某教师所有 running 状态任务标记为 failed（服务重启恢复）。 */
+  async failStaleGenerationJobs(teacherId?: number): Promise<void> {
+    await this.ensure();
+    if (teacherId) {
+      await this.pool.query(
+        `UPDATE generation_jobs SET status='failed', updated_at=now()
+         WHERE teacher_id=$1 AND status='running'`,
+        [teacherId],
+      );
+    } else {
+      await this.pool.query(
+        `UPDATE generation_jobs SET status='failed', updated_at=now() WHERE status='running'`,
+      );
+    }
+  }
+
+  private rowToJob(row: any): any {
+    return {
+      id: num(row.id),
+      teacherId: num(row.teacher_id),
+      status: str(row.status),
+      mode: str(row.mode),
+      params: jparse(row.params),
+      log: str(row.log),
+      inserted: jparse(row.inserted) || [],
+      failures: jparse(row.failures) || [],
+      insertedCount: num(row.inserted_count),
+      failureCount: num(row.failure_count),
+      error: str(row.error),
+      createdAt: fmtDate(row.created_at),
+      updatedAt: fmtDate(row.updated_at),
+      finishedAt: row.finished_at ? fmtDate(row.finished_at) : null,
+    };
+  }
+
+  /* ---------- 教师出题选题列表（体验2） ---------- */
+  /**
+   * 教师题库列表（供布置任务选题 & 题库管理）：
+   * 按入库时间倒序；可选按题型/难度/语言/考级/关键词筛选。
+   */
+  async listTeacherQuestions(
+    filter: {
+      type?: string;
+      difficulty?: number | string;
+      language?: string;
+      examRef?: string;
+      keyword?: string;
+      jobId?: number | string;
+      onlyNew?: boolean;
+    } = {},
+    teacherId: number,
+  ): Promise<Question[]> {
+    await this.ensure();
+    const conds: string[] = [];
+    const params: any[] = [teacherId];
+    const P = () => params.length;
+    conds.push(`status='active'`);
+    conds.push(`teacher_id=$${P()}`);
+    if (filter.type && filter.type !== "all") {
+      params.push(filter.type);
+      conds.push(`type=$${P()}`);
+    }
+    if (filter.difficulty && filter.difficulty !== "all" && filter.difficulty !== "0") {
+      params.push(Number(filter.difficulty));
+      conds.push(`difficulty=$${P()}`);
+    }
+    if (filter.language && filter.language !== "all") {
+      if (filter.language === "cpp" || filter.language === "python") {
+        params.push(filter.language);
+        conds.push(`(language=$${P()} OR language='both')`);
+      }
+    }
+    if (filter.examRef && filter.examRef !== "all" && filter.examRef !== "none") {
+      // 考级标签按体系匹配：前端传体系标识（GESP-C++ / GESP-Python / CLE-C++ / CLE-Python）
+      const key = filter.examRef;
+      params.push(`%${key}%`);
+      conds.push(`exam_ref ILIKE $${P()}`);
+    } else if (filter.examRef === "none") {
+      conds.push(`(exam_ref IS NULL OR exam_ref='')`);
+    }
+    if (filter.keyword && filter.keyword.trim()) {
+      params.push(`%${filter.keyword.trim()}%`);
+      conds.push(`title ILIKE $${P()}`);
+    }
+    if (filter.jobId && filter.jobId !== "all") {
+      params.push(Number(filter.jobId));
+      conds.push(`id IN (SELECT question_id FROM generation_job_questions WHERE job_id=$${P()})`);
+    }
+    if (filter.onlyNew) {
+      params.push(24);
+      conds.push(`created_at >= now() - interval '24 hours'`);
+    }
+    const r = await this.pool.query(
+      `SELECT * FROM questions WHERE ${conds.join(" AND ")} ORDER BY created_at DESC, id DESC`,
+      params,
+    );
+    return r.rows.map((row) => this.rowToQuestion(row));
   }
 
   async statsQuestion(id: number): Promise<{

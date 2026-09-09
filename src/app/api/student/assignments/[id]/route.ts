@@ -1,11 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getStore } from "@/lib/db";
+import { requireStudent } from "@/lib/auth";
 
 /** 学生进入任务（试卷模式）：返回任务信息 + 按序题目（含题面精简）+ 我的每题完成状态 */
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const studentId = Number(request.nextUrl.searchParams.get("studentId") || "0");
   const id = Number((await params).id || "0");
   if (!studentId || !id) return NextResponse.json({ ok: false, error: "参数不完整" });
+  if (!(await requireStudent(request)))
+    return NextResponse.json(
+      { ok: false, error: "登录已失效，请重新登录" },
+      { status: 401 }
+    );
   const store = getStore();
   if (!(await store.studentCanAccessAssignment(studentId, id)))
     return NextResponse.json({ ok: false, error: "任务不可访问" }, { status: 403 });
