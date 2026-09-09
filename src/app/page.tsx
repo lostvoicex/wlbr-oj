@@ -103,10 +103,10 @@ export default function LoginPage() {
         <div className="mb-3 flex justify-center">
           <BrandLogoFull height={72} />
         </div>
-        <h1 className="text-3xl font-black text-white drop-shadow md:text-4xl">
+        <h1 className="text-3xl font-black text-slate-800 md:text-4xl">
           {BRAND_NAME}
         </h1>
-        <p className="mt-2 text-white/90">输入班级码，找到你的名字一起闯关刷题吧！</p>
+        <p className="mt-2 text-slate-500">输入班级码，找到你的名字一起闯关刷题吧！</p>
       </div>
 
       <div className="w-full max-w-2xl rounded-3xl bg-white/95 p-6 shadow-xl backdrop-blur md:p-8">
