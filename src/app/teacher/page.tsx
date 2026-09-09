@@ -90,18 +90,18 @@ export default function TeacherAdmin() {
   return (
     <main className="min-h-screen bg-slate-100">
       <header className="bg-slate-900 px-5 py-3 text-white">
-        <div className="mx-auto flex max-w-6xl items-center justify-between">
-          <div className="flex items-center gap-2">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
             {/* Logo 位（占位）：明天替换为真实 logo 图片 */}
             <BrandLogo size={34} variant="light" />
-            <h1 className="font-black">{BRAND_NAME} · 教师工作台</h1>
+            <h1 className="truncate font-black">{BRAND_NAME} · 教师工作台</h1>
           </div>
           <button
             onClick={() => {
               localStorage.removeItem("oj_teacher");
               router.replace("/teacher/login");
             }}
-            className="rounded-full bg-white/10 px-4 py-1.5 text-sm hover:bg-white/20"
+            className="shrink-0 whitespace-nowrap rounded-full bg-white/10 px-4 py-1.5 text-sm hover:bg-white/20"
           >
             退出
           </button>
@@ -109,7 +109,7 @@ export default function TeacherAdmin() {
         <GenRunningBanner onJump={() => setTab("gen")} />
       </header>
       <div className="mx-auto max-w-6xl px-5 py-5">
-        <div className="mb-4 flex gap-2">
+        <div className="mb-4 -mx-5 flex gap-2 overflow-x-auto px-5 pb-1 sm:mx-0 sm:px-0">
           {(
             [
               ["class", "👥 班级与学生"],
@@ -122,7 +122,7 @@ export default function TeacherAdmin() {
             <button
               key={k}
               onClick={() => setTab(k)}
-              className={`rounded-xl px-4 py-2 text-sm font-bold ${
+              className={`shrink-0 whitespace-nowrap rounded-xl px-3 py-2 text-sm font-bold sm:px-4 ${
                 tab === k
                   ? "bg-slate-800 text-white shadow"
                   : "bg-white text-slate-600 shadow-sm hover:bg-slate-50"
@@ -254,24 +254,27 @@ function ClassCard({ cls, onChanged }: { cls: any; onChanged: () => void }) {
 
   return (
     <div className="rounded-2xl bg-white p-4 shadow-sm">
-      <div className="mb-3 flex items-center justify-between">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-black text-slate-800">
           {cls.name}
           <span className="ml-2 text-xs font-normal text-slate-400">
             {cls.studentCount} 名学生
           </span>
         </h3>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-shrink-0 flex-wrap items-center gap-2">
           <button
             onClick={() => cls.code && copyCode(cls.code)}
             title="复制班级码发给学生"
-            className="inline-flex items-center gap-1 rounded-lg bg-amber-100 px-2.5 py-1 text-sm font-bold text-amber-700 hover:bg-amber-200"
+            className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-lg bg-amber-100 px-2.5 py-1 text-sm font-bold text-amber-700 hover:bg-amber-200"
           >
             <span>班级码</span>
             <span className="tracking-wider">{cls.code}</span>
             <span className="text-xs font-normal opacity-70">⧉</span>
           </button>
-          <button onClick={delClass} className="text-sm text-rose-500 hover:underline">
+          <button
+            onClick={delClass}
+            className="shrink-0 whitespace-nowrap text-sm text-rose-500 hover:underline"
+          >
             删除班级
           </button>
         </div>
@@ -295,11 +298,11 @@ function ClassCard({ cls, onChanged }: { cls: any; onChanged: () => void }) {
       </div>
 
       <div className="mb-3 flex flex-col gap-2 rounded-xl bg-slate-50 p-2">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <div className="flex flex-shrink-0 flex-wrap items-center gap-2">
             <button
               onClick={() => setShowImport(true)}
-              className="rounded-lg bg-indigo-500 px-3 py-2 text-sm font-bold text-white"
+              className="shrink-0 whitespace-nowrap rounded-lg bg-indigo-500 px-3 py-2 text-sm font-bold text-white"
             >
               批量导入学生
             </button>
@@ -308,7 +311,7 @@ function ClassCard({ cls, onChanged }: { cls: any; onChanged: () => void }) {
                 const ref = document.getElementById(`csv-${cls.id}`) as HTMLInputElement | null;
                 ref?.click();
               }}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-600 hover:bg-slate-100"
+              className="shrink-0 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-600 hover:bg-slate-100"
             >
               📄 上传 CSV
             </button>
@@ -339,12 +342,12 @@ function ClassCard({ cls, onChanged }: { cls: any; onChanged: () => void }) {
                 a.click();
                 URL.revokeObjectURL(a.href);
               }}
-              className="text-xs text-slate-500 underline hover:text-slate-700"
+              className="shrink-0 whitespace-nowrap text-xs text-slate-500 underline hover:text-slate-700"
             >
               下载 CSV 模板
             </button>
           </div>
-          <span className="text-xs text-slate-400">每行一个学生，支持「姓名,密码」，不填密码默认 123456；单次最多 200 人</span>
+          <span className="text-xs leading-relaxed text-slate-400">每行一个学生，支持「姓名,密码」，不填密码默认 123456；单次最多 200 人</span>
         </div>
         {showImport && (
           <textarea
@@ -356,17 +359,17 @@ function ClassCard({ cls, onChanged }: { cls: any; onChanged: () => void }) {
           />
         )}
         {showImport && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={importStudents}
               disabled={busy}
-              className="rounded-lg bg-indigo-500 px-3 py-1.5 text-sm font-bold text-white disabled:opacity-50"
+              className="shrink-0 whitespace-nowrap rounded-lg bg-indigo-500 px-3 py-1.5 text-sm font-bold text-white disabled:opacity-50"
             >
               {busy ? "导入中…" : "确认导入"}
             </button>
             <button
               onClick={() => { setShowImport(false); setNames(""); }}
-              className="text-sm text-slate-500 hover:underline"
+              className="shrink-0 whitespace-nowrap text-sm text-slate-500 hover:underline"
             >
               取消
             </button>

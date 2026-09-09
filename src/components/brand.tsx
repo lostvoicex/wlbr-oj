@@ -55,6 +55,9 @@ export function BrandLogoFull({
   height?: number;
   className?: string;
 }) {
+  // 横版 logo 原始比例 990:228。按高度推导等比宽度，再用 min(...,100%) 保证窄屏不溢出；
+  // 不写死 height、不加 shrink-0，避免在 flex 容器里把页面撑宽产生横向滚动。
+  const derivedWidth = Math.round((height * 990) / 228);
   return (
     <img
       src={LOGO_FULL}
@@ -63,8 +66,8 @@ export function BrandLogoFull({
       height={228}
       loading="lazy"
       draggable={false}
-      className={`max-w-full shrink-0 object-contain ${className}`}
-      style={{ height }}
+      className={`mx-auto block h-auto w-auto max-w-full object-contain ${className}`}
+      style={{ width: `min(${derivedWidth}px, 100%)` }}
     />
   );
 }
