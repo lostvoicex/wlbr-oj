@@ -32,6 +32,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       exam_ref: q.exam_ref || "",
       exam_sys: q.exam_sys || "",
       exam_level: q.exam_level != null ? q.exam_level : null,
+      visibility: q.visibility === "public" ? "public" : "private",
       reference_code: q.type === "program" ? q.reference_code || "" : "",
       test_cases: q.type === "program" ? q.test_cases || [] : [],
       sample_count: q.type === "program" ? (q.test_cases ? q.test_cases.length : 0) : 0,

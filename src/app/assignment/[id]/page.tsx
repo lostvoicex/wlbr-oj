@@ -377,7 +377,10 @@ export default function AssignmentExamPage({
                       编写代码
                     </span>
                     <div className="flex gap-1 rounded-full bg-slate-100 p-1">
-                      {["cpp", "python"].map((lg) => (
+                      {(cur.language === "both"
+                        ? ["cpp", "python"]
+                        : [cur.language]
+                      ).map((lg) => (
                         <button
                           key={lg}
                           onClick={() =>
@@ -394,13 +397,20 @@ export default function AssignmentExamPage({
                       ))}
                     </div>
                   </div>
-                  <CodeEditor
-                    value={code[cur.id] ?? ""}
-                    onChange={(v) =>
-                      setCode((m) => ({ ...m, [cur.id]: v }))
-                    }
-                    language={curLang}
-                  />
+                  <div className="h-72 overflow-hidden rounded-2xl shadow-sm">
+                    <CodeEditor
+                      value={
+                        code[cur.id] ??
+                        (curLang === "python"
+                          ? "# -*- coding: utf-8 -*-\n# 在这里写你的代码\n"
+                          : "")
+                      }
+                      onChange={(v) =>
+                        setCode((m) => ({ ...m, [cur.id]: v }))
+                      }
+                      language={curLang}
+                    />
+                  </div>
                 </div>
               )}
 

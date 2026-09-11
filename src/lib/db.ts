@@ -168,6 +168,7 @@ export interface Question {
   exam_ref: string | null;
   exam_sys: string | null;
   exam_level: number | null;
+  visibility: string;
 }
 
 interface InsertQuestionInput {
@@ -187,6 +188,7 @@ interface InsertQuestionInput {
   exam_ref?: string;
   exam_sys?: string;
   exam_level?: number;
+  visibility?: string;
 }
 
 /* ------------------------- 工具 ------------------------- */
@@ -292,7 +294,8 @@ class Store {
         created_at TIMESTAMPTZ DEFAULT now(),
         exam_ref TEXT DEFAULT '',
         exam_sys TEXT DEFAULT '',
-        exam_level INT
+        exam_level INT,
+        visibility TEXT NOT NULL DEFAULT 'private'
       );
       CREATE INDEX IF NOT EXISTS idx_questions_type ON questions(type);
       CREATE INDEX IF NOT EXISTS idx_questions_difficulty ON questions(difficulty);
@@ -396,6 +399,12 @@ class Store {
       -- assignment_progress
       ALTER TABLE assignment_progress ADD COLUMN IF NOT EXISTS is_correct INT NOT NULL DEFAULT 0;
       ALTER TABLE assignment_progress ADD COLUMN IF NOT EXISTS finished_at TIMESTAMPTZ DEFAULT now();
+      -- questions
+      ALTER TABLE questions ADD COLUMN IF NOT EXISTS exam_ref TEXT DEFAULT '';
+      ALTER TABLE questions ADD COLUMN IF NOT EXISTS exam_sys TEXT DEFAULT '';
+      ALTER TABLE questions ADD COLUMN IF NOT EXISTS exam_level INT;
+      ALTER TABLE questions ADD COLUMN IF NOT EXISTS visibility TEXT NOT NULL DEFAULT 'private';
+      UPDATE questions SET visibility='private' WHERE visibility IS NULL OR visibility='';
       CREATE TABLE IF NOT EXISTS generation_jobs(
         id SERIAL PRIMARY KEY,
         teacher_id INT NOT NULL REFERENCES teachers(id) ON DELETE CASCADE,
@@ -1207,8 +1216,8 @@ class Store {
   ): Promise<{ id: number }> {
     await this.ensure();
     const r = await this.pool.query(
-      `INSERT INTO questions(teacher_id,type,language,knowledge_point,difficulty,title,stem,options,answer,analysis,reference_code,test_cases,time_limit_ms,memory_limit_mb,exam_ref,exam_sys,exam_level)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`,
+      `INSERT INTO questions(teacher_id,type,language,knowledge_point,difficulty,title,stem,options,answer,analysis,reference_code,test_cases,time_limit_ms,memory_limit_mb,exam_ref,exam_sys,exam_level,visibility)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`,
       [
         teacherId,
         q.type,
@@ -1227,6 +1236,7 @@ class Store {
         q.exam_ref ?? "",
         q.exam_sys ?? "",
         q.exam_level != null ? q.exam_level : null,
+        q.visibility === "public" ? "public" : "private",
       ],
     );
     return { id: num(r.rows[0].id) };
@@ -1256,6 +1266,7 @@ class Store {
       exam_ref: str(row.exam_ref) || null,
       exam_sys: str(row.exam_sys) || null,
       exam_level: row.exam_level != null ? num(row.exam_level) : null,
+      visibility: str(row.visibility) === "public" ? "public" : "private",
     };
   }
 
@@ -1308,6 +1319,90 @@ class Store {
     }
     const r = await this.pool.query(
       `SELECT * FROM questions WHERE ${conds.join(" AND ")} ORDER BY difficulty ASC, id ASC`,
+      params,
+    );
+    return r.rows.map((row) => this.rowToQuestion(row));
+  }
+
+  /** 该题是否出现在某学生所在班级任意任务的 assignment_items 中（布置过即可见）。 */
+  async isQuestionInStudentAssignments(
+    studentId: number,
+    questionId: number,
+  ): Promise<boolean> {
+    await this.ensure();
+    const r = await this.pool.query(
+      `SELECT 1 FROM assignment_items ai
+         JOIN assignments a ON a.id=ai.assignment_id
+         JOIN students s ON s.class_id=a.class_id
+        WHERE s.id=$1 AND ai.question_id=$2
+        LIMIT 1`,
+      [studentId, questionId],
+    );
+    return r.rows.length > 0;
+  }
+
+  /**
+   * 设置题目可见性（老师属主校验在路由层完成）。
+   * visibility='public' 放入自由练习池；'private' 移出（学生只能通过布置的任务看到）。
+   */
+  async setQuestionVisibility(
+    id: number,
+    visibility: "public" | "private",
+  ): Promise<void> {
+    await this.ensure();
+    await this.pool.query(
+      `UPDATE questions SET visibility=$2 WHERE id=$1 AND status='active'`,
+      [id, visibility],
+    );
+  }
+
+  /**
+   * 学生自由练习池可见题目：visibility='public' 的题 ∪ 该生所在班级任务(assignment_items)里出现过的题。
+   * 保留既有 题型/难度/知识点/语言 过滤；语言偏好过滤：题 language 命中所选语言或为 both。
+   */
+  async listVisibleQuestionsForStudent(
+    studentId: number,
+    filter: {
+      type?: string;
+      difficulty?: number;
+      knowledge_point?: string;
+      language?: string;
+    } = {},
+  ): Promise<Question[]> {
+    await this.ensure();
+    const conds: string[] = [`q.status='active'`];
+    const params: any[] = [studentId];
+    // 可见性：public 或 出现在该生所在班级任意任务的 assignment_items 中
+    conds.push(
+      `(q.visibility='public' OR q.id IN (
+         SELECT ai.question_id FROM assignment_items ai
+         JOIN assignments a ON a.id=ai.assignment_id
+         JOIN students s ON s.class_id=a.class_id
+         WHERE s.id=$1
+       ))`,
+    );
+    if (filter.type && filter.type !== "all") {
+      params.push(filter.type);
+      conds.push(`q.type=$${params.length}`);
+    }
+    if (filter.difficulty) {
+      params.push(filter.difficulty);
+      conds.push(`q.difficulty=$${params.length}`);
+    }
+    if (filter.knowledge_point && filter.knowledge_point !== "all") {
+      params.push(filter.knowledge_point);
+      conds.push(`q.knowledge_point=$${params.length}`);
+    }
+    if (filter.language && filter.language !== "all") {
+      if (filter.language === "cpp" || filter.language === "python") {
+        params.push(filter.language);
+        conds.push(`(q.language=$${params.length} OR q.language='both')`);
+      }
+    }
+    const r = await this.pool.query(
+      `SELECT q.* FROM questions q WHERE ${conds.join(
+        " AND ",
+      )} ORDER BY q.difficulty ASC, q.id ASC`,
       params,
     );
     return r.rows.map((row) => this.rowToQuestion(row));
@@ -2115,7 +2210,13 @@ export function getStore(): Store {
   return _store;
 }
 
-/** 服务端数据隔离：校验某学生是否可看到/作答某题（题目必须属于该学生班级所在教师）。 */
+/**
+ * 服务端数据隔离：校验某学生是否可看到/作答某题。
+ * 可见规则（第十轮可见性功能）：
+ *   题 visibility='public'（老师放入自由练习池）→ 可见；
+ *   或 该题出现在该学生所在班级任意任务的 assignment_items 中（布置过即可见/复习）→ 可见；
+ *   其余 private 题不可见。
+ */
 export async function canStudentSeeQuestion(
   studentId: number,
   questionId: number,
@@ -2123,9 +2224,6 @@ export async function canStudentSeeQuestion(
   const store = getStore();
   const q = await store.getQuestion(questionId);
   if (!q) return false;
-  if (!q.teacher_id) return true; // 兼容无归属的历史题
-  const student = await store.getStudent(studentId);
-  if (!student) return false;
-  const cls = await store.getClass(student.class_id);
-  return !!cls && cls.teacher_id === q.teacher_id;
+  if (q.visibility === "public") return true;
+  return store.isQuestionInStudentAssignments(studentId, questionId);
 }

@@ -68,7 +68,7 @@ export function CodeEditor({
   };
 
   return (
-    <div className="relative h-full w-full overflow-hidden rounded-xl bg-slate-950">
+    <div className="relative h-full min-h-[240px] w-full overflow-hidden rounded-xl bg-slate-950">
       <div
         ref={preRef}
         aria-hidden

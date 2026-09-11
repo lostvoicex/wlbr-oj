@@ -342,7 +342,12 @@ export default function StudentDashboard() {
               />
             ) : questions.length === 0 ? (
               <p className="rounded-2xl bg-white p-6 text-center text-sm text-slate-400">
-                这个筛选项下还没有题目，换个条件看看吧～
+                {filters.type === "all" &&
+                !filters.difficulty &&
+                filters.knowledgePoint === "all" &&
+                filters.language === "all"
+                  ? "暂时还没有开放的练习题目，先看看老师布置的任务吧～"
+                  : "这个筛选项下还没有题目，换个条件看看吧～"}
               </p>
             ) : (
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

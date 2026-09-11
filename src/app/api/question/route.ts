@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getStore } from "@/lib/db";
-import { requireStudent } from "@/lib/auth";
+import { getStore, canStudentSeeQuestion } from "@/lib/db";
+import { requireStudentById } from "@/lib/auth";
 
 export async function GET(request: NextRequest) {
   const id = Number(request.nextUrl.searchParams.get("id") || "0");
@@ -8,7 +8,7 @@ export async function GET(request: NextRequest) {
     request.nextUrl.searchParams.get("studentId") || "0"
   );
   // 学生身份失效（被删除）→ 401 引导重新登录
-  if (studentId && !(await requireStudent(request)))
+  if (studentId && !(await requireStudentById(studentId)))
     return NextResponse.json(
       { ok: false, error: "登录已失效，请重新登录" },
       { status: 401 }
@@ -16,13 +16,12 @@ export async function GET(request: NextRequest) {
   const store = getStore();
   const q = await store.getQuestion(id);
   if (!q) return NextResponse.json({ ok: false, error: "题目不存在" });
-  // 数据隔离：学生只能访问本班教师私有题库，不能看别班教师的题
-  if (studentId && q.teacher_id) {
-    const student = await store.getStudent(studentId);
-    const cls = student ? await store.getClass(student.class_id) : undefined;
-    if (!cls || cls.teacher_id !== q.teacher_id)
-      return NextResponse.json({ ok: false, error: "题目不存在" });
-  }
+  // 可见性（第十轮）：学生只能访问 public 练习池 或 本班任务布置过的题
+  if (studentId && !(await canStudentSeeQuestion(studentId, id)))
+    return NextResponse.json(
+      { ok: false, code: "NOT_VISIBLE", error: "这道题还没有开放哦" },
+      { status: 403 }
+    );
   const solved = studentId ? await store.hasSolved(studentId, id, true) : false;
   return NextResponse.json({
     ok: true,

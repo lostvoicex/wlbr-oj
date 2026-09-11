@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { loadStudent } from "@/lib/session";
+import { useStudent } from "@/hooks/use-student";
 import { DIFF_LABELS, LANG_LABELS } from "@/lib/constants";
 import { Markdown } from "@/components/markdown";
 import { CodeEditor } from "@/components/code-editor";
@@ -35,12 +35,13 @@ export default function AnswerPage() {
   const params = useParams<{ id: string }>();
   const id = Number(params.id);
   const router = useRouter();
-  const student = loadStudent();
+  const { student, ready } = useStudent();
   const [q, setQ] = useState<Q | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
   const [correct, setCorrect] = useState<boolean | null>(null);
   const [celeb, setCeleb] = useState("");
   const [loadErr, setLoadErr] = useState("");
+  const [notVisible, setNotVisible] = useState(false);
   const [retryTick, setRetryTick] = useState(0);
   const [code, setCode] = useState("");
   const [lang, setLangState] = useState<"cpp" | "python">("cpp");
@@ -49,14 +50,18 @@ export default function AnswerPage() {
   // 语言选择持久化：进编程题时恢复上次选择，避免 Python 代码被当 C++ 编译
   useEffect(() => {
     if (q?.type !== "program") return;
-    try {
-      const saved = window.localStorage.getItem("oj_lang");
-      if ((saved === "python" || saved === "cpp") &&
-          (q.language === "both" || q.language === saved)) {
-        setLangState(saved);
+    // python-only 题默认 python；cpp-only 默认 cpp；both 优先上次选择
+    if (q.language === "python") {
+      setLangState("python");
+    } else if (q.language === "cpp") {
+      setLangState("cpp");
+    } else {
+      try {
+        const saved = window.localStorage.getItem("oj_lang");
+        if (saved === "python" || saved === "cpp") setLangState(saved);
+      } catch {
+        /* localStorage 不可用时忽略 */
       }
-    } catch {
-      /* localStorage 不可用时忽略 */
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q?.id, q?.type, q?.language]);
@@ -96,30 +101,65 @@ export default function AnswerPage() {
   const nextId = idx >= 0 && idx < order.length - 1 ? order[idx + 1] : null;
 
   useEffect(() => {
-    if (!loadStudent()) {
+    if (!ready) return;
+    if (!student) {
       router.replace("/");
       return;
     }
     let cancelled = false;
     (async () => {
       setLoadErr("");
+      setNotVisible(false);
       try {
         const d = await api<{ ok: boolean; question?: Q }>(
-          `/api/question?id=${id}&studentId=${loadStudent()!.id}`,
+          `/api/question?id=${id}&studentId=${student.id}`,
         );
         if (cancelled) return;
         if (d.ok && d.question) setQ(d.question);
         else router.replace("/student");
       } catch (e: any) {
-        if (!cancelled) setLoadErr(e?.message || "加载失败，请重试");
+        if (cancelled) return;
+        // 题目未开放（private 且不在该生任何任务里）→ 友好提示，不裸奔、不当网络错误
+        if (e?.status === 403) {
+          setNotVisible(true);
+        } else {
+          setLoadErr(e?.message || "加载失败，请重试");
+        }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [id, router, retryTick]);
+  }, [id, router, retryTick, ready, student]);
 
-  if (!student) return null;
+  // 身份确认前（SSR + 客户端首帧 ready=false）渲染一致的加载态，避免 hydration mismatch
+  if (!ready || !student) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50">
+        <p className="text-slate-400">加载中…</p>
+      </div>
+    );
+  }
+  if (notVisible)
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 px-6 text-center">
+        <div className="w-full max-w-md rounded-3xl bg-white p-8 shadow-sm">
+          <div className="mb-3 text-5xl">🔒</div>
+          <h2 className="mb-2 text-xl font-black text-slate-800">这道题还没有开放哦</h2>
+          <p className="mb-6 text-sm leading-7 text-slate-500">
+            它还没有被放入练习池，也不在老师布置给你的任务里。
+            <br />
+            先去完成老师布置的任务，或等老师把它放进练习池吧～
+          </p>
+          <button
+            onClick={() => router.push("/student")}
+            className="rounded-full bg-orange-500 px-6 py-2.5 font-bold text-white shadow-sm transition hover:bg-orange-600"
+          >
+            返回我的主页
+          </button>
+        </div>
+      </div>
+    );
   if (!q)
     return (
       <div className="min-h-screen bg-slate-50 py-20">
@@ -358,6 +398,11 @@ export default function AnswerPage() {
                       ? "bg-sky-500 text-white"
                       : "bg-slate-100 text-slate-600"
                   }`}
+                  style={
+                    q.language === "python"
+                      ? { display: "none" }
+                      : undefined
+                  }
                 >
                   C++
                 </button>
@@ -368,6 +413,9 @@ export default function AnswerPage() {
                       ? "bg-emerald-500 text-white"
                       : "bg-slate-100 text-slate-600"
                   }`}
+                  style={
+                    q.language === "cpp" ? { display: "none" } : undefined
+                  }
                 >
                   Python
                 </button>

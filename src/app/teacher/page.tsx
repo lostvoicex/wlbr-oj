@@ -747,6 +747,8 @@ function BankTab() {
   const [list, setList] = useState<any[]>([]);
   const [detail, setDetail] = useState<any>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [checked, setChecked] = useState<Set<number>>(new Set());
+  const [busy, setBusy] = useState(false);
   const refresh = () => tapi("/api/teacher/questions").then((d) => setList(d.questions || []));
   useEffect(() => {
     refresh();
@@ -770,25 +772,116 @@ function BankTab() {
     }
   }
 
+  /** 切换单题可见性：放入/移出自由练习池 */
+  async function toggleVisibility(id: number, next: "public" | "private") {
+    setBusy(true);
+    try {
+      await tapi(`/api/teacher/questions/${id}/visibility`, {
+        method: "POST",
+        body: JSON.stringify({ visibility: next }),
+      });
+      await refresh();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** 批量切换勾选题目的可见性 */
+  async function batchVisibility(next: "public" | "private") {
+    if (checked.size === 0) return;
+    const verb = next === "public" ? "放入练习池" : "移出练习池";
+    if (!confirm(`确定把勾选的 ${checked.size} 道题${verb}吗？`)) return;
+    setBusy(true);
+    try {
+      await Promise.all(
+        Array.from(checked).map((id) =>
+          tapi(`/api/teacher/questions/${id}/visibility`, {
+            method: "POST",
+            body: JSON.stringify({ visibility: next }),
+          })
+        )
+      );
+      setChecked(new Set());
+      await refresh();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function toggleCheck(id: number) {
+    setChecked((prev) => {
+      const n = new Set(prev);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  }
+  const allChecked = list.length > 0 && checked.size === list.length;
+  function toggleAll() {
+    setChecked(allChecked ? new Set() : new Set(list.map((q) => q.id)));
+  }
+
   return (
     <section className="rounded-2xl bg-white p-5 shadow-sm">
-      <h3 className="mb-3 font-black text-slate-800">题库（{list.length} 题）</h3>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-black text-slate-800">题库（{list.length} 题）</h3>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="text-slate-400">
+            {checked.size > 0 ? `已选 ${checked.size} 题` : "🔒 私有＝学生不可见，📖 练习池＝学生可自由练"}
+          </span>
+          <button
+            disabled={busy || checked.size === 0}
+            onClick={() => batchVisibility("public")}
+            className="rounded-full bg-emerald-100 px-3 py-1 font-bold text-emerald-700 disabled:opacity-40"
+          >
+            📖 批量放入练习池
+          </button>
+          <button
+            disabled={busy || checked.size === 0}
+            onClick={() => batchVisibility("private")}
+            className="rounded-full bg-slate-100 px-3 py-1 font-bold text-slate-600 disabled:opacity-40"
+          >
+            🔒 批量移出
+          </button>
+        </div>
+      </div>
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b text-left text-xs text-slate-400">
+              <th className="py-2 pr-2">
+                <input
+                  type="checkbox"
+                  checked={allChecked}
+                  onChange={toggleAll}
+                  aria-label="全选"
+                  className="h-4 w-4"
+                />
+              </th>
               <th className="py-2 pr-3">题型</th>
               <th className="py-2 pr-3">难度</th>
               <th className="py-2 pr-3">知识点</th>
               <th className="py-2 pr-3">对标考级</th>
               <th className="py-2 pr-3">题目</th>
+              <th className="py-2 pr-3">可见性</th>
               <th className="py-2 pr-3">正确率</th>
               <th className="py-2">操作</th>
             </tr>
           </thead>
           <tbody>
-            {list.map((q) => (
+            {list.map((q) => {
+              const isPublic = q.visibility === "public";
+              return (
               <tr key={q.id} className="border-b last:border-0">
+                <td className="py-2 pr-2">
+                  <input
+                    type="checkbox"
+                    checked={checked.has(q.id)}
+                    onChange={() => toggleCheck(q.id)}
+                    aria-label={`选择 ${q.title}`}
+                    className="h-4 w-4"
+                  />
+                </td>
                 <td className="py-2 pr-3">
                   <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs">
                     {TYPE_LABEL[q.type]}
@@ -807,6 +900,27 @@ function BankTab() {
                 </td>
                 <td className="py-2 pr-3 font-medium text-slate-700">{q.title}</td>
                 <td className="py-2 pr-3">
+                  {isPublic ? (
+                    <button
+                      disabled={busy}
+                      onClick={() => toggleVisibility(q.id, "private")}
+                      title="点击移出练习池（学生将无法在自由练习看到）"
+                      className="whitespace-nowrap rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-700 hover:bg-emerald-100 disabled:opacity-40"
+                    >
+                      📖 练习池
+                    </button>
+                  ) : (
+                    <button
+                      disabled={busy}
+                      onClick={() => toggleVisibility(q.id, "public")}
+                      title="点击放入自由练习池（学生可自由刷）"
+                      className="whitespace-nowrap rounded-full bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-500 hover:bg-slate-200 disabled:opacity-40"
+                    >
+                      🔒 私有
+                    </button>
+                  )}
+                </td>
+                <td className="py-2 pr-3">
                   {q.accuracy === null ? "—" : `${q.accuracy}%`}
                   <span className="ml-1 text-xs text-slate-400">({q.correct_count}/{q.submit_count})</span>
                 </td>
@@ -822,10 +936,11 @@ function BankTab() {
                   </button>
                 </td>
               </tr>
-            ))}
+              );
+            })}
             {list.length === 0 && (
               <tr>
-                <td colSpan={6} className="py-8 text-center text-slate-400">
+                <td colSpan={9} className="py-8 text-center text-slate-400">
                   题库是空的，去「AI 出题」生成吧！
                 </td>
               </tr>
@@ -874,6 +989,15 @@ function BankTab() {
                       🏅 {detail.exam_ref}
                     </span>
                   )}
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-xs font-bold ${
+                      detail.visibility === "public"
+                        ? "bg-emerald-50 text-emerald-700"
+                        : "bg-slate-100 text-slate-500"
+                    }`}
+                  >
+                    {detail.visibility === "public" ? "📖 练习池（学生可自由练）" : "🔒 私有（仅布置任务可见）"}
+                  </span>
                 </div>
                 <h4 className="text-lg font-black text-slate-800">{detail.title}</h4>
               </div>

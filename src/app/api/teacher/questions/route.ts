@@ -34,6 +34,7 @@ export async function GET(request: NextRequest) {
       exam_ref: q.exam_ref || "",
       exam_sys: q.exam_sys || "",
       exam_level: q.exam_level != null ? q.exam_level : null,
+      visibility: q.visibility === "public" ? "public" : "private",
       submit_count: q.submit_count,
       correct_count: q.correct_count,
       accuracy: acc,

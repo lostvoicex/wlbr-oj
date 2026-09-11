@@ -1,10 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getStore } from "@/lib/db";
+import { requireStudentById } from "@/lib/auth";
 
 export async function GET(request: NextRequest) {
   try {
     const studentId = Number(request.nextUrl.searchParams.get("studentId") || "0");
     const questionId = Number(request.nextUrl.searchParams.get("questionId") || "0");
+    // 学生身份失效（被删除）→ 401 引导重新登录
+    if (studentId && !(await requireStudentById(studentId))) {
+      return NextResponse.json(
+        { ok: false, code: "NO_ACCESS", reply: "登录已失效，请重新登录。", level: 0, stuck: 0, history: [] },
+        { status: 401 },
+      );
+    }
     const store = getStore();
     const g = await store.getGuidance(studentId, questionId);
     if (!g) return NextResponse.json({ ok: true, level: 0, stuck: 0, history: [] });

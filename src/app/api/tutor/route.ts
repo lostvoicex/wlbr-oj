@@ -3,14 +3,16 @@ import { tutorTurn } from "@/lib/tutor";
 import { getForwardHeaders } from "@/lib/forward";
 import { LlmError } from "@/lib/llm";
 import { canStudentSeeQuestion } from "@/lib/db";
-import { requireStudent } from "@/lib/auth";
+import { requireStudentById } from "@/lib/auth";
 
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    if (!(await requireStudent(request)))
+    // 学生端无 token、靠 studentId 会话鉴权（POST 时 studentId 在 body，不在 query）
+    const studentId = Number(body.studentId || 0);
+    if (!(await requireStudentById(studentId)))
       return NextResponse.json({ ok: false, code: "NO_ACCESS", reply: "登录已失效，请重新登录。", level: body.level, history: [] }, { status: 401 });
-    if (!(await canStudentSeeQuestion(Number(body.studentId), Number(body.questionId)))) {
+    if (!(await canStudentSeeQuestion(studentId, Number(body.questionId)))) {
       return NextResponse.json({ ok: false, code: "NO_ACCESS", reply: "这道题好像不在你的习题册里。", level: body.level, history: [] }, { status: 200 });
     }
     const headers = getForwardHeaders(request.headers);
