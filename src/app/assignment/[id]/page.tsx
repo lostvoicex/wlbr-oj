@@ -7,6 +7,7 @@ import { useStudent } from "@/hooks/use-student";
 import { BrandLogo, BRAND_NAME } from "@/components/brand";
 import { Markdown } from "@/components/markdown";
 import { CodeEditor } from "@/components/code-editor";
+import { AiTutor } from "@/components/ai-tutor";
 import { fmtBJShort } from "@/lib/utils";
 
 type PaperQ = {
@@ -41,9 +42,19 @@ export default function AssignmentExamPage({
   const [pick, setPick] = useState<Record<number, string>>({});
   const [code, setCode] = useState<Record<number, string>>({});
   const [lang, setLang] = useState<Record<number, string>>({});
+  const [stdinInput, setStdinInput] = useState<Record<number, string>>({});
   const [sub, setSub] = useState<Record<number, any>>({});
   const [solved, setSolved] = useState<Record<number, boolean>>({});
   const [busy, setBusy] = useState(false);
+
+  // 标准输入手动运行（试卷模式）
+  const [runRes, setRunRes] = useState<{
+    stdout?: string;
+    stderr?: string;
+    detail?: string;
+    timeUsedMs?: number;
+  } | null>(null);
+  const [running, setRunning] = useState(false);
 
   const load = useCallback(async () => {
     if (!st || !aid) return;
@@ -147,6 +158,38 @@ export default function AssignmentExamPage({
       } finally {
         setBusy(false);
       }
+    }
+  }
+
+  // 标准输入手动运行（试卷模式）
+  async function runOnce() {
+    if (!st || !cur || running) return;
+    const c = code[cur.id] ?? "";
+    if (!c.trim()) return;
+    setRunning(true);
+    setRunRes(null);
+    try {
+      const d = await api<any>(`/api/question/program/run`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          studentId: st.id,
+          questionId: cur.id,
+          code: c,
+          language: curLang,
+          stdin: stdinInput[cur.id] ?? "",
+        }),
+      });
+      setRunRes({
+        stdout: d.stdout,
+        stderr: d.stderr,
+        detail: d.detail,
+        timeUsedMs: d.timeUsedMs,
+      });
+    } catch (e: any) {
+      setRunRes({ stderr: e?.message || "运行失败，请重试" });
+    } finally {
+      setRunning(false);
     }
   }
 
@@ -411,6 +454,63 @@ export default function AssignmentExamPage({
                       language={curLang}
                     />
                   </div>
+                  <div className="mt-3 rounded-2xl border border-slate-200 bg-white p-3">
+                    <div className="flex items-center justify-between">
+                      <p className="text-sm font-bold text-slate-600">
+                        ⌨️ 试跑数据（程序里读入的内容）
+                      </p>
+                      <button
+                        onClick={runOnce}
+                        disabled={running}
+                        className="rounded-xl bg-sky-500 px-4 py-1.5 text-sm font-black text-white shadow-sm transition hover:bg-sky-600 disabled:opacity-50"
+                      >
+                        {running ? "运行中…" : "▶ 运行看看"}
+                      </button>
+                    </div>
+                    <textarea
+                      value={stdinInput[cur.id] ?? ""}
+                      onChange={(e) =>
+                        setStdinInput((m) => ({
+                          ...m,
+                          [cur.id]: e.target.value,
+                        }))
+                      }
+                      placeholder="在这里输入数据，比如：5 3（每行一个数据）"
+                      rows={2}
+                      className="mt-2 w-full resize-y rounded-xl border border-slate-200 bg-slate-50 p-2 font-mono text-sm text-slate-800 outline-none focus:border-sky-400"
+                    />
+                    {runRes && (
+                      <div className="mt-2 rounded-xl bg-slate-900 p-3 font-mono text-xs text-slate-100 whitespace-pre-wrap">
+                        {runRes.detail && (
+                          <p className="mb-1 text-amber-300">{runRes.detail}</p>
+                        )}
+                        {runRes.stdout ? (
+                          <p>
+                            <span className="text-emerald-400">输出：</span>
+                            {runRes.stdout}
+                          </p>
+                        ) : (
+                          !runRes.detail && (
+                            <p className="text-slate-400">（没有输出）</p>
+                          )
+                        )}
+                        {runRes.stderr && (
+                          <p>
+                            <span className="text-rose-400">报错：</span>
+                            {runRes.stderr}
+                          </p>
+                        )}
+                        {typeof runRes.timeUsedMs === "number" && (
+                          <p className="pt-1 text-slate-500">
+                            用时 {(runRes.timeUsedMs / 1000).toFixed(3)} 秒
+                          </p>
+                        )}
+                      </div>
+                    )}
+                    <p className="mt-2 text-xs text-slate-400">
+                      「运行看看」只帮你试跑数据、看输出；判对错要点下面的「提交本题」（用题目里的隐藏测试数据）。
+                    </p>
+                  </div>
                 </div>
               )}
 
@@ -560,6 +660,26 @@ export default function AssignmentExamPage({
             )}
           </div>
         </div>
+      )}
+
+      {/* AI 助教：当前题作答后悬浮入口 */}
+      {st && cur && (
+        <AiTutor
+          studentId={st.id}
+          questionId={cur.id}
+          judgeResult={
+            sub[cur.id]?.correct === true
+              ? "AC"
+              : sub[cur.id]?.status === "AC"
+                ? "AC"
+                : sub[cur.id]?.ok === false
+                  ? undefined
+                  : sub[cur.id]?.status
+          }
+          judgeDetail={
+            typeof sub[cur.id]?.detail === "string" ? sub[cur.id].detail : undefined
+          }
+        />
       )}
     </main>
   );

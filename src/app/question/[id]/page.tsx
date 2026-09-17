@@ -47,6 +47,16 @@ export default function AnswerPage() {
   const [lang, setLangState] = useState<"cpp" | "python">("cpp");
   const [judging, setJudging] = useState(false);
 
+  // 标准输入框手动运行：让孩子直观看到 cin>>/input() 的数据从哪来
+  const [stdin, setStdin] = useState("");
+  const [running, setRunning] = useState(false);
+  const [runRes, setRunRes] = useState<{
+    stdout?: string;
+    stderr?: string;
+    detail?: string;
+    timeUsedMs?: number;
+  } | null>(null);
+
   // 语言选择持久化：进编程题时恢复上次选择，避免 Python 代码被当 C++ 编译
   useEffect(() => {
     if (q?.type !== "program") return;
@@ -251,6 +261,41 @@ export default function AnswerPage() {
     }
   }
 
+  async function runOnce() {
+    if (running) return;
+    setRunning(true);
+    setRunRes(null);
+    try {
+      const d = await api<{
+        status: string;
+        stdout?: string;
+        stderr?: string;
+        detail?: string;
+        timeUsedMs?: number;
+      }>("/api/question/program/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          studentId: sid,
+          questionId: qid,
+          code,
+          language: lang,
+          stdin,
+        }),
+      });
+      setRunRes({
+        stdout: d.stdout,
+        stderr: d.stderr,
+        detail: d.detail,
+        timeUsedMs: d.timeUsedMs,
+      });
+    } catch (e: any) {
+      setRunRes({ stderr: e?.message || "运行失败，请重试" });
+    } finally {
+      setRunning(false);
+    }
+  }
+
   return (
     <main className="min-h-screen bg-slate-50 pb-24">
       <header className="sticky top-0 z-30 bg-white/90 px-5 py-3 shadow-sm backdrop-blur">
@@ -432,12 +477,64 @@ export default function AnswerPage() {
                 />
               </div>
 
+              {/* 标准输入：让孩子手动填 cin>>/input() 要用到的数据 */}
+              <div className="mt-3 rounded-2xl border border-slate-200 bg-white p-3">
+                <div className="flex items-center justify-between">
+                  <p className="text-sm font-bold text-slate-600">
+                    ⌨️ 试跑数据（程序里读入的内容）
+                  </p>
+                  <button
+                    onClick={runOnce}
+                    disabled={running}
+                    className="rounded-xl bg-sky-500 px-4 py-1.5 text-sm font-black text-white shadow-sm transition hover:bg-sky-600 disabled:opacity-50"
+                  >
+                    {running ? "运行中…" : "▶ 运行看看"}
+                  </button>
+                </div>
+                <textarea
+                  value={stdin}
+                  onChange={(e) => setStdin(e.target.value)}
+                  placeholder="在这里输入数据，比如：5 3（每行一个数据）"
+                  rows={2}
+                  className="mt-2 w-full resize-y rounded-xl border border-slate-200 bg-slate-50 p-2 font-mono text-sm text-slate-800 outline-none focus:border-sky-400"
+                />
+                {runRes && (
+                  <div className="mt-2 rounded-xl bg-slate-900 p-3 font-mono text-xs text-slate-100 whitespace-pre-wrap">
+                    {runRes.detail && (
+                      <p className="mb-1 text-amber-300">{runRes.detail}</p>
+                    )}
+                    {runRes.stdout ? (
+                      <p>
+                        <span className="text-emerald-400">输出：</span>
+                        {runRes.stdout}
+                      </p>
+                    ) : (
+                      !runRes.detail && <p className="text-slate-400">（没有输出）</p>
+                    )}
+                    {runRes.stderr && (
+                      <p>
+                        <span className="text-rose-400">报错：</span>
+                        {runRes.stderr}
+                      </p>
+                    )}
+                    {typeof runRes.timeUsedMs === "number" && (
+                      <p className="pt-1 text-slate-500">
+                        用时 {(runRes.timeUsedMs / 1000).toFixed(3)} 秒
+                      </p>
+                    )}
+                  </div>
+                )}
+                <p className="mt-2 text-xs text-slate-400">
+                  「运行看看」只帮你试跑数据、看输出；判对错要点下面的「提交运行」（用题目里的隐藏测试数据）。
+                </p>
+              </div>
+
               <button
                 onClick={submitCode}
                 disabled={judging}
                 className="mt-3 w-full rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 py-3.5 text-lg font-black text-white shadow-lg transition hover:opacity-90 disabled:opacity-50"
               >
-                {judging ? "判题中…请稍候 🤖" : "🚀 提交运行"}
+                {judging ? "判题中…请稍候 🤖" : "🚀 提交判题"}
               </button>
             </div>
           )}

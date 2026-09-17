@@ -295,6 +295,65 @@ export async function judgeProgram(opts: {
 }
 
 /**
+ * 「我来动手试试」：编译/语法预检 + 用学生手动输入的 stdin 运行一次，
+ * 把真实输出返回给学生看（不判 AC/WA，只让孩子直观看到 cin>>/input() 的数据从哪来）。
+ * 返回：status（AC=顺利跑完 / CE / RE / TLE）+ 实际 stdout / stderr / 耗时。
+ */
+export async function runProgramOnce(opts: {
+  language: "cpp" | "python";
+  code: string;
+  stdin: string;
+  timeLimitMs: number;
+}): Promise<RunResult> {
+  const { language, code, stdin, timeLimitMs } = opts;
+  const cwd = makeWorkdir();
+  const limit = Math.max(200, Number(timeLimitMs) || 1000);
+
+  let runCmdSpec: string[] | null = null;
+  if (language === "cpp") {
+    const src = path.join(cwd, "main.cpp");
+    writeFileSync(src, code);
+    const compiled = await compileCpp(src);
+    if ("status" in compiled) return compiled; // CE
+    runCmdSpec = [compiled.bin];
+  } else {
+    const src = path.join(cwd, "main.py");
+    writeFileSync(src, code);
+    const synErr = await pythonSyntaxCheck(src);
+    if (synErr) return synErr; // CE
+    runCmdSpec = ["python3", "-I", "-S", src];
+  }
+
+  const r = await runCmd(cwd, runCmdSpec, stdin, limit);
+  if (r.timedOut) {
+    return {
+      status: "TLE",
+      stdout: r.stdout,
+      stderr: r.stderr,
+      timeUsedMs: r.elapsedMs,
+      detail: `运行超时了（超过 ${(limit / 1000).toFixed(1)} 秒）。可能是死循环，检查一下循环条件会不会一直成立～`,
+    };
+  }
+  if (r.code !== 0 || r.signal) {
+    const why = r.signal
+      ? r.signal === "SIGSEGV"
+        ? "数组越界（访问了不该访问的内存）"
+        : r.signal === "SIGFPE"
+          ? "非法的数学运算（比如除以 0）"
+          : `程序异常退出（信号 ${String(r.signal)}）`
+      : "程序中途出错退出";
+    return {
+      status: "RE",
+      stdout: r.stdout,
+      stderr: r.stderr,
+      timeUsedMs: r.elapsedMs,
+      detail: `程序运行出错：${why}。检查数组下标、有没有除以 0、变量有没有初始化。`,
+    };
+  }
+  return { status: "AC", stdout: r.stdout, stderr: r.stderr, timeUsedMs: r.elapsedMs };
+}
+
+/**
  * 供出题引擎验证参考代码：编译 + 对全部测试用例实跑。
  * 返回与旧接口一致的结构（status / failedCaseIndex / detail）。
  */
