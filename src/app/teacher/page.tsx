@@ -7,6 +7,7 @@ import { api as req } from "@/lib/client";
 import { BrandLogo, BRAND_NAME } from "@/components/brand";
 import { AssignBlock } from "@/components/teacher/assign-block";
 import { ArchiveTab } from "@/components/teacher/archive-tab";
+import { ChangePasswordButton } from "@/components/change-password";
 
 const TYPE_LABEL: Record<string, string> = {
   choice: "单选",
@@ -96,15 +97,23 @@ export default function TeacherAdmin() {
             <BrandLogo size={34} variant="light" />
             <h1 className="truncate font-black">{BRAND_NAME} · 教师工作台</h1>
           </div>
-          <button
-            onClick={() => {
-              localStorage.removeItem("oj_teacher");
-              router.replace("/teacher/login");
-            }}
-            className="shrink-0 whitespace-nowrap rounded-full bg-white/10 px-4 py-1.5 text-sm hover:bg-white/20"
-          >
-            退出
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            <ChangePasswordButton
+              endpoint="/api/teacher/password"
+              tokenHeader="x-teacher-token"
+              tokenCacheKey="oj_teacher"
+              accent="#ff7a45"
+            />
+            <button
+              onClick={() => {
+                localStorage.removeItem("oj_teacher");
+                router.replace("/teacher/login");
+              }}
+              className="shrink-0 whitespace-nowrap rounded-full bg-white/10 px-4 py-1.5 text-sm hover:bg-white/20"
+            >
+              退出
+            </button>
+          </div>
         </div>
         <GenRunningBanner onJump={() => setTab("gen")} />
       </header>

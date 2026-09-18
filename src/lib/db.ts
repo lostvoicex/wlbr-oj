@@ -712,6 +712,11 @@ class Store {
     await this.pool.query(`UPDATE teachers SET password_hash=$2 WHERE id=$1`, [id, passwordHash]);
   }
 
+  async setAdminPassword(id: number, passwordHash: string): Promise<void> {
+    await this.ensure();
+    await this.pool.query(`UPDATE admins SET password_hash=$2 WHERE id=$1`, [id, passwordHash]);
+  }
+
   async deleteTeacher(id: number): Promise<void> {
     await this.ensure();
     // FK 级联（teachers → classes/questions → students → submissions/stats/tutor_states）自动清理
