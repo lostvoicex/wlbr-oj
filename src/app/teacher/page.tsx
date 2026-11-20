@@ -8,6 +8,7 @@ import { BrandLogo, BRAND_NAME } from "@/components/brand";
 import { AssignBlock } from "@/components/teacher/assign-block";
 import { ArchiveTab } from "@/components/teacher/archive-tab";
 import { ChangePasswordButton } from "@/components/change-password";
+import LearningAnalytics from "@/components/learning-analytics";
 
 const TYPE_LABEL: Record<string, string> = {
   choice: "单选",
@@ -1115,6 +1116,7 @@ function DataTab() {
   }, [classId]);
 
   return (
+    <>
     <section className="rounded-2xl bg-white p-5 shadow-sm">
       <div className="mb-4 flex items-center gap-3">
         <h3 className="font-black text-slate-800">班级数据</h3>
@@ -1194,6 +1196,8 @@ function DataTab() {
         </table>
       </div>
     </section>
+    <LearningAnalytics classId={classId} />
+    </>
   );
 }
 

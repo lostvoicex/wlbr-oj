@@ -1838,6 +1838,148 @@ class Store {
     return out;
   }
 
+  /* ---------- 学情分析：知识点掌握度 / 已掌握·薄弱 / 针对性练习 / 学习进度（月·季·年） ---------- */
+  async learningAnalytics(
+    classId: number,
+    period: "month" | "quarter" | "year" | "all" = "all",
+  ): Promise<any> {
+    await this.ensure();
+    const p = (["month", "quarter", "year", "all"] as const).includes(period) ? period : "all";
+    // 时间起点（白名单拼接，安全）；all 不过滤
+    const startExpr =
+      p === "month"
+        ? "date_trunc('month', now())"
+        : p === "quarter"
+          ? "date_trunc('quarter', now())"
+          : p === "year"
+            ? "date_trunc('year', now())"
+            : null;
+    const timeWhere = startExpr ? `AND r.created_at >= ${startExpr}` : "";
+    // 进度表时间粒度：本月按周，其余按月
+    const bucketExpr = p === "month" ? "date_trunc('week', r.created_at)" : "date_trunc('month', r.created_at)";
+
+    const className = await this.getClassName(classId);
+    const students = await this.studentsByClass(classId);
+
+    const masteryOf = (total: number, correct: number) => {
+      const accuracy = total ? Math.round((correct / total) * 100) : 0;
+      const level = total === 0 ? "none" : accuracy >= 80 && total >= 3 ? "mastered" : accuracy < 60 ? "weak" : "learning";
+      return { accuracy, level } as const;
+    };
+
+    const outStudents: any[] = [];
+    for (const s of students) {
+      // 期间总览
+      const tot = await this.pool.query(
+        `SELECT COUNT(*)::int total, COALESCE(SUM(r.is_correct),0)::int correct
+         FROM submissions r WHERE r.student_id=$1 ${timeWhere}`,
+        [s.id],
+      );
+      const total = num(tot.rows[0].total);
+      const correct = num(tot.rows[0].correct);
+
+      // 知识点掌握度
+      const kp = await this.pool.query(
+        `SELECT COALESCE(NULLIF(q.knowledge_point,''),'未标注') AS kp,
+                COUNT(*)::int total, COALESCE(SUM(r.is_correct),0)::int correct
+         FROM submissions r JOIN questions q ON r.question_id=q.id
+         WHERE r.student_id=$1 ${timeWhere}
+         GROUP BY kp ORDER BY total DESC, kp ASC`,
+        [s.id],
+      );
+      const knowledge = kp.rows.map((row) => {
+        const t = num(row.total);
+        const c = num(row.correct);
+        const m = masteryOf(t, c);
+        return { knowledge_point: str(row.kp), total: t, correct: c, accuracy: m.accuracy, level: m.level };
+      });
+      const mastered = knowledge.filter((k) => k.level === "mastered").map((k) => k.knowledge_point);
+      const weakList = knowledge.filter((k) => k.level === "weak");
+
+      // 薄弱知识点的针对性练习推荐（该知识点下的在库题，按难度升序）
+      const weak: any[] = [];
+      for (const w of weakList) {
+        const rec = await this.pool.query(
+          `SELECT id, title, type, difficulty FROM questions
+           WHERE status='active' AND COALESCE(NULLIF(knowledge_point,''),'未标注')=$1
+           ORDER BY difficulty ASC, id ASC LIMIT 3`,
+          [w.knowledge_point],
+        );
+        weak.push({
+          knowledge_point: w.knowledge_point,
+          accuracy: w.accuracy,
+          total: w.total,
+          recommend: rec.rows.map((r) => ({
+            id: num(r.id),
+            title: str(r.title),
+            type: str(r.type),
+            difficulty: num(r.difficulty),
+          })),
+        });
+      }
+
+      // 学习进度表（时间序列）
+      const tl = await this.pool.query(
+        `SELECT ${bucketExpr} AS bucket, COUNT(*)::int total, COALESCE(SUM(r.is_correct),0)::int correct
+         FROM submissions r WHERE r.student_id=$1 ${timeWhere}
+         GROUP BY bucket ORDER BY bucket ASC`,
+        [s.id],
+      );
+      const timeline = tl.rows.map((row) => {
+        const t = num(row.total);
+        const c = num(row.correct);
+        return {
+          bucket: str(row.bucket),
+          total: t,
+          correct: c,
+          accuracy: t ? Math.round((c / t) * 100) : 0,
+        };
+      });
+
+      outStudents.push({
+        studentId: s.id,
+        name: s.name,
+        totalSubmissions: total,
+        correct,
+        accuracy: total ? Math.round((correct / total) * 100) : 0,
+        knowledge,
+        mastered,
+        weak,
+        timeline,
+      });
+    }
+
+    // 班级整体知识点掌握度
+    const ck = await this.pool.query(
+      `SELECT COALESCE(NULLIF(q.knowledge_point,''),'未标注') AS kp,
+              COUNT(*)::int total, COALESCE(SUM(r.is_correct),0)::int correct
+       FROM submissions r JOIN questions q ON r.question_id=q.id
+       JOIN students st ON r.student_id=st.id
+       WHERE st.class_id=$1 ${timeWhere}
+       GROUP BY kp ORDER BY total DESC, kp ASC`,
+      [classId],
+    );
+    const classKnowledge = ck.rows.map((row) => {
+      const t = num(row.total);
+      const c = num(row.correct);
+      const m = masteryOf(t, c);
+      return { knowledge_point: str(row.kp), total: t, correct: c, accuracy: m.accuracy, level: m.level };
+    });
+
+    const sumTotal = outStudents.reduce((a, b) => a + b.totalSubmissions, 0);
+    const sumCorrect = outStudents.reduce((a, b) => a + b.correct, 0);
+    const summary = {
+      totalSubmissions: sumTotal,
+      correct: sumCorrect,
+      accuracy: sumTotal ? Math.round((sumCorrect / sumTotal) * 100) : 0,
+      activeStudents: outStudents.filter((s) => s.totalSubmissions > 0).length,
+      masteredCount: outStudents.reduce((a, b) => a + b.mastered.length, 0),
+      weakCount: outStudents.reduce((a, b) => a + b.weak.length, 0),
+    };
+
+    return { className, period: p, students: outStudents, classKnowledge, summary };
+  }
+
   /* ---------- 管理员全局看板（只读，查全库，不带 teacher_id 过滤） ---------- */
   async adminOverview(): Promise<any> {
     await this.ensure();
