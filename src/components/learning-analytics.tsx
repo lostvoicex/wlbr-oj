@@ -48,29 +48,77 @@ function KnowledgeBar({ k }: { k: any }) {
   );
 }
 
-function Timeline({ timeline }: { timeline: any[] }) {
+function fmtBucket(bucket: any, period: string): string {
+  const d = new Date(bucket);
+  if (!isNaN(d.getTime())) {
+    const y = d.getFullYear();
+    const m = d.getMonth() + 1;
+    const day = d.getDate();
+    if (period === "month") return `${m}/${day}`;
+    return `${y}-${String(m).padStart(2, "0")}`;
+  }
+  return String(bucket).slice(0, 10);
+}
+
+/** 掌握进度折线图：横轴时间段，纵轴正确率(0-100%)，纯 SVG 无第三方依赖 */
+function Timeline({ timeline, period }: { timeline: any[]; period: string }) {
   if (!timeline?.length) return <p className="py-2 text-xs text-slate-400">该时间段暂无做题记录</p>;
-  const max = Math.max(...timeline.map((t) => t.total), 1);
+
+  const W = 560;
+  const H = 190;
+  const PL = 36; // 左 padding（Y 轴标签）
+  const PR = 14;
+  const PT = 20;
+  const PB = 32;
+  const iw = W - PL - PR;
+  const ih = H - PT - PB;
+  const n = timeline.length;
+  const x = (i: number) => PL + (n === 1 ? iw / 2 : (i / (n - 1)) * iw);
+  const y = (acc: number) => PT + ih - (Math.max(0, Math.min(100, acc)) / 100) * ih;
+
+  const pts = timeline.map((t, i) => ({
+    x: x(i),
+    y: y(t.accuracy),
+    acc: t.accuracy,
+    total: t.total,
+    label: fmtBucket(t.bucket, period),
+  }));
+  const linePath = pts.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+  const areaPath = `${linePath} L${pts[n - 1].x.toFixed(1)},${PT + ih} L${pts[0].x.toFixed(1)},${PT + ih} Z`;
+
   return (
     <div className="mt-1">
-      <div className="flex items-end gap-1.5" style={{ height: 64 }}>
-        {timeline.map((t, i) => (
-          <div key={i} className="flex flex-1 flex-col items-center justify-end" style={{ height: "100%" }}>
-            <div
-              className="w-full rounded-t bg-gradient-to-t from-sky-400 to-sky-300"
-              style={{ height: `${Math.max((t.total / max) * 100, 6)}%` }}
-              title={`${t.total}题 · 正确率${t.accuracy}%`}
-            />
-          </div>
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="掌握进度折线图">
+        <defs>
+          <linearGradient id="progFill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#34d399" stopOpacity="0.25" />
+            <stop offset="100%" stopColor="#34d399" stopOpacity="0.02" />
+          </linearGradient>
+        </defs>
+        {/* Y 轴网格线 + 标签 */}
+        {[0, 25, 50, 75, 100].map((v) => (
+          <g key={v}>
+            <line x1={PL} y1={y(v)} x2={W - PR} y2={y(v)} stroke="#e2e8f0" strokeWidth={v === 0 ? 1.5 : 1} strokeDasharray={v === 0 ? "" : "3 3"} />
+            <text x={PL - 6} y={y(v) + 3} textAnchor="end" fontSize="9" fill="#94a3b8">{v}%</text>
+          </g>
         ))}
-      </div>
-      <div className="mt-1 flex gap-1.5">
-        {timeline.map((t, i) => (
-          <div key={i} className="flex-1 text-center text-[9px] leading-tight text-slate-400">
-            {String(t.bucket).slice(0, 10).replace(/^\d{4}-/, "")}
-          </div>
+        {/* 面积 + 折线 */}
+        {n > 1 && <path d={areaPath} fill="url(#progFill)" />}
+        {n > 1 && <path d={linePath} fill="none" stroke="#10b981" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" />}
+        {/* 数据点 + 数值 */}
+        {pts.map((p, i) => (
+          <g key={i}>
+            <circle cx={p.x} cy={p.y} r={n === 1 ? 6 : 4.5} fill="#fff" stroke="#10b981" strokeWidth="2.5">
+              <title>{`${p.label} · ${p.total}题 · 正确率${p.acc}%`}</title>
+            </circle>
+            <text x={p.x} y={p.y - 9} textAnchor="middle" fontSize="10" fontWeight="700" fill="#059669">
+              {p.acc}%
+            </text>
+            <text x={p.x} y={H - 12} textAnchor="middle" fontSize="9" fill="#94a3b8">{p.label}</text>
+            <text x={p.x} y={H - 2} textAnchor="middle" fontSize="8" fill="#cbd5e1">{p.total}题</text>
+          </g>
         ))}
-      </div>
+      </svg>
     </div>
   );
 }
@@ -202,10 +250,10 @@ export default function LearningAnalytics({ classId }: { classId: number | null 
                       )}
                     </div>
 
-                    {/* 学习进度表 */}
+                    {/* 掌握进度折线图 */}
                     <div>
-                      <div className="mb-1 text-xs font-bold text-slate-500">学习进度（{periodLabel}）</div>
-                      <Timeline timeline={s.timeline} />
+                      <div className="mb-1 text-xs font-bold text-slate-500">📈 掌握进度趋势 · 正确率（{periodLabel}）</div>
+                      <Timeline timeline={s.timeline} period={period} />
                     </div>
                   </div>
                 )}
