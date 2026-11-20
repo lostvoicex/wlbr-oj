@@ -55,9 +55,27 @@ function runCmd(
   cmd: string[],
   stdinText: string,
   timeLimitMs: number,
+  memoryLimitMb?: number,
 ): Promise<{ code: number | null; signal: NodeJS.Signals | null; stdout: string; stderr: string; elapsedMs: number; timedOut: boolean }> {
   return new Promise((resolve) => {
-    const child: ChildProcessWithoutNullStreams = spawn(cmd[0], cmd.slice(1), {
+    // 内存硬限制：仅对"运行学生代码"生效（编译不限制）。
+    // 用 bash 包装 ulimit -v（虚拟地址空间上限）+ ulimit -s（栈上限），
+    // 防止学生代码（如无限 append、超大 int）把服务器内存耗尽。
+    // 下限取 512MB，避免误伤解释器正常启动；exec 替换进程后进程组不变，kill 仍有效。
+    let spawnCmd = cmd[0];
+    let spawnArgs = cmd.slice(1);
+    if (memoryLimitMb && memoryLimitMb > 0) {
+      const mb = Math.max(Math.floor(memoryLimitMb) * 2, 512);
+      const kb = mb * 1024;
+      spawnCmd = "bash";
+      spawnArgs = [
+        "-c",
+        `ulimit -v ${kb} 2>/dev/null; ulimit -s 8192 2>/dev/null; exec "$@"`,
+        "bash",
+        ...cmd,
+      ];
+    }
+    const child: ChildProcessWithoutNullStreams = spawn(spawnCmd, spawnArgs, {
       cwd,
       // setsid：新建独立进程组，便于整组回收
       detached: true,
@@ -214,7 +232,7 @@ export async function judgeProgram(opts: {
   timeLimitMs: number;
   memoryLimitMb?: number;
 }): Promise<RunResult> {
-  const { language, code, testCases, timeLimitMs } = opts;
+  const { language, code, testCases, timeLimitMs, memoryLimitMb } = opts;
   const cwd = makeWorkdir();
   const limit = Math.max(200, Number(timeLimitMs) || 1000);
 
@@ -238,7 +256,7 @@ export async function judgeProgram(opts: {
   let maxTime = 0;
   for (let i = 0; i < testCases.length; i++) {
     const tc = testCases[i];
-    const r = await runCmd(cwd, runCmdSpec, tc.input, limit);
+    const r = await runCmd(cwd, runCmdSpec, tc.input, limit, memoryLimitMb);
     maxTime = Math.max(maxTime, r.elapsedMs);
 
     // P1-1：超时被杀 → TLE（不是 RE）
@@ -304,8 +322,9 @@ export async function runProgramOnce(opts: {
   code: string;
   stdin: string;
   timeLimitMs: number;
+  memoryLimitMb?: number;
 }): Promise<RunResult> {
-  const { language, code, stdin, timeLimitMs } = opts;
+  const { language, code, stdin, timeLimitMs, memoryLimitMb } = opts;
   const cwd = makeWorkdir();
   const limit = Math.max(200, Number(timeLimitMs) || 1000);
 
@@ -324,7 +343,7 @@ export async function runProgramOnce(opts: {
     runCmdSpec = ["python3", "-I", "-S", src];
   }
 
-  const r = await runCmd(cwd, runCmdSpec, stdin, limit);
+  const r = await runCmd(cwd, runCmdSpec, stdin, limit, memoryLimitMb);
   if (r.timedOut) {
     return {
       status: "TLE",

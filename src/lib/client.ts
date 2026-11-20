@@ -4,6 +4,7 @@
  * 统一 API 请求封装：try/catch 兜底、检查 r.ok 与 content-type、
  * 非 JSON 响应不直接 .json()，并对网络 / 服务端错误输出少儿化友好文案。
  */
+import { studentToken } from "./session";
 
 export class ApiError extends Error {
   status: number;
@@ -26,9 +27,22 @@ export async function api<T = any>(
   url: string,
   options?: RequestInit,
 ): Promise<T> {
+  // 自动携带学生 HMAC token（学生接口防越权）；教师/管理请求已带各自 token，不覆盖
+  const headers = new Headers(options?.headers);
+  const st = studentToken();
+  if (
+    st &&
+    !headers.has("x-student-token") &&
+    !headers.has("x-teacher-token") &&
+    !headers.has("x-admin-token")
+  ) {
+    headers.set("x-student-token", st);
+  }
+  const opts: RequestInit = { ...options, headers };
+
   let res: Response;
   try {
-    res = await fetch(url, options);
+    res = await fetch(url, opts);
   } catch {
     throw new ApiError(friendly(0), 0);
   }

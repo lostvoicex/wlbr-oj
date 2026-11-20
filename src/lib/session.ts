@@ -5,6 +5,8 @@ export interface StudentSession {
   name: string;
   classId: number;
   className: string;
+  /** 学生 HMAC token（登录时签发），用于接口鉴权防越权 */
+  token?: string;
 }
 
 const KEY = "oj_student";
@@ -23,6 +25,20 @@ export function loadStudent(): StudentSession | null {
 }
 export function clearStudent() {
   localStorage.removeItem(KEY);
+}
+
+/** 读取当前学生 token（无则空串）。 */
+export function studentToken(): string {
+  try {
+    return loadStudent()?.token || "";
+  } catch {
+    return "";
+  }
+}
+/** 学生接口请求头（携带 HMAC token）。 */
+export function studentHeaders(): Record<string, string> {
+  const t = studentToken();
+  return t ? { "x-student-token": t } : {};
 }
 
 const TKEY = "oj_teacher_token";

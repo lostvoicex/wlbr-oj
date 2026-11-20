@@ -17,6 +17,15 @@ async function tget<T>(path: string): Promise<T> {
   return d as T;
 }
 
+function teacherToken(): string {
+  try {
+    const raw = typeof window !== "undefined" ? localStorage.getItem("oj_teacher") : null;
+    return raw ? (JSON.parse(raw).token as string) || "" : "";
+  } catch {
+    return "";
+  }
+}
+
 /* ---------- 样式辅助 ---------- */
 const LEVEL: Record<string, { label: string; bar: string; chip: string; text: string }> = {
   mastered: { label: "已掌握", bar: "bg-emerald-500", chip: "bg-emerald-50 text-emerald-700 border-emerald-200", text: "text-emerald-600" },
@@ -129,6 +138,28 @@ export default function LearningAnalytics({ classId }: { classId: number | null 
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState("");
   const [sel, setSel] = useState<string>("all");
+  const [assigning, setAssigning] = useState<string | null>(null);
+  const [assignMsg, setAssignMsg] = useState<{ kp: string; ok: boolean; text: string } | null>(null);
+
+  async function assignWeakness(kp: string) {
+    if (!classId || assigning) return;
+    setAssigning(kp);
+    setAssignMsg(null);
+    try {
+      const r = await fetch("/api/teacher/assign-weakness", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-teacher-token": teacherToken() },
+        body: JSON.stringify({ classId, knowledgePoint: kp }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok || d?.ok === false) throw new Error(d?.error || "布置失败");
+      setAssignMsg({ kp, ok: true, text: `已生成作业「${d.title}」（${d.count} 题）` });
+    } catch (e: any) {
+      setAssignMsg({ kp, ok: false, text: e?.message || "布置失败" });
+    } finally {
+      setAssigning(null);
+    }
+  }
 
   useEffect(() => {
     if (classId === null) return;
@@ -145,7 +176,7 @@ export default function LearningAnalytics({ classId }: { classId: number | null 
   const periodLabel = PERIODS.find((p) => p.key === period)?.label || "";
 
   return (
-    <section className="mt-6 rounded-2xl bg-white p-5 shadow-sm">
+    <section id="learning-report-print" className="mt-6 rounded-2xl bg-white p-5 shadow-sm">
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <h3 className="font-black text-slate-800">📈 学情分析</h3>
         <div className="flex overflow-hidden rounded-full border border-slate-200">
@@ -173,6 +204,14 @@ export default function LearningAnalytics({ classId }: { classId: number | null 
             </option>
           ))}
         </select>
+        {data && (
+          <button
+            onClick={() => window.print()}
+            className="no-print ml-auto rounded-full bg-slate-700 px-4 py-1.5 text-xs font-bold text-white hover:bg-slate-800"
+          >
+            🖨️ 导出报告
+          </button>
+        )}
       </div>
 
       {err && <p className="py-4 text-center text-sm text-rose-500">{err}</p>}
@@ -267,6 +306,18 @@ export default function LearningAnalytics({ classId }: { classId: number | null 
                         <div key={w.knowledge_point} className="text-xs">
                           <span className="font-bold text-slate-700">{w.knowledge_point}</span>
                           <span className="ml-1 text-rose-400">（正确率 {w.accuracy}%）</span>
+                          <button
+                            onClick={() => assignWeakness(w.knowledge_point)}
+                            disabled={assigning !== null}
+                            className="no-print ml-2 rounded-full bg-rose-500 px-2.5 py-0.5 text-[10px] font-bold text-white hover:bg-rose-600 disabled:opacity-50"
+                          >
+                            {assigning === w.knowledge_point ? "布置中…" : "一键布置"}
+                          </button>
+                          {assignMsg && assignMsg.kp === w.knowledge_point && (
+                            <span className={`ml-2 font-bold ${assignMsg.ok ? "text-emerald-600" : "text-rose-500"}`}>
+                              {assignMsg.text}
+                            </span>
+                          )}
                           {w.recommend.length > 0 ? (
                             <div className="ml-3 mt-1 flex flex-wrap gap-1.5">
                               {w.recommend.map((r: any) => (

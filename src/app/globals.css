@@ -136,3 +136,26 @@
 body {
   @apply font-sans;
 }
+
+/* 学情报告导出 PDF：打印时只保留报告区，隐藏导航/按钮 */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #learning-report-print,
+  #learning-report-print * {
+    visibility: visible;
+  }
+  #learning-report-print {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    margin: 0;
+    box-shadow: none;
+    border: none;
+  }
+  .no-print {
+    display: none !important;
+  }
+}

@@ -37,17 +37,27 @@ export async function signAdminToken(adminId: number): Promise<string> {
   return signToken({ role: "admin", uid: adminId });
 }
 
+/** 学生 token：登录成功后签发，有效期 7 天，绑定 studentId+classId，防止越权。 */
+export async function signStudentToken(
+  studentId: number,
+  classId: number,
+): Promise<string> {
+  return signToken({ role: "student", sid: studentId, cid: classId }, 7 * 24 * 3600);
+}
+
 export type TokenPayload = {
   role?: string;
   tid?: number;
   uid?: number;
+  sid?: number;
+  cid?: number;
   exp?: number;
 };
 
 /** 校验 token 角色与有效期，成功返回 payload，否则 null。 */
 export async function verifyToken(
   token: string | null | undefined,
-  role: "teacher" | "admin",
+  role: "teacher" | "admin" | "student",
 ): Promise<TokenPayload | null> {
   if (!token) return null;
   const parts = token.split(".");
@@ -85,6 +95,7 @@ export function extractToken(request: NextRequest | Request): string {
     headers.get("authorization")?.replace(/^Bearer\s+/i, "") ||
     headers.get("x-teacher-token") ||
     headers.get("x-admin-token") ||
+    headers.get("x-student-token") ||
     ""
   );
 }
@@ -154,4 +165,27 @@ export async function requireStudentById(
   const cls = await store.getClass(student.class_id);
   if (!cls) return null;
   return { id: studentId, classId: Number(student.class_id) };
+}
+
+/**
+ * 学生端安全鉴权：校验 HMAC 学生 token 且 token 绑定的 studentId 与请求一致。
+ * 防止"改 studentId 越权查看/代替他人操作"。
+ * expectedSid 为请求中声称的学生 id（query 或 body 解析而来）。
+ * 通过返回 {id, classId}，否则返回 null（调用方回 401）。
+ */
+export async function requireStudentAuth(
+  request: NextRequest | Request,
+  expectedSid: number,
+): Promise<StudentAuth | null> {
+  if (!expectedSid) return null;
+  const payload = await verifyToken(extractToken(request), "student");
+  if (!payload?.sid) return null;
+  // token 里的学生必须等于请求声称的学生，杜绝越权
+  if (Number(payload.sid) !== Number(expectedSid)) return null;
+  const store = getStore();
+  const student = await store.getStudent(expectedSid);
+  if (!student) return null;
+  const cls = await store.getClass(student.class_id);
+  if (!cls) return null;
+  return { id: expectedSid, classId: Number(student.class_id) };
 }

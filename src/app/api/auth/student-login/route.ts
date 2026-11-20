@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getStore, verifyPassword } from "@/lib/db";
+import { signStudentToken } from "@/lib/auth";
 
 export async function POST(request: Request) {
   try {
@@ -24,8 +25,11 @@ export async function POST(request: Request) {
     const ok = await verifyPassword(password, student.password);
     if (!ok) return NextResponse.json({ ok: false, error: "密码不对哦，再试试" }, { status: 200 });
 
+    const token = await signStudentToken(Number(student.id), Number(student.class_id));
+
     return NextResponse.json({
       ok: true,
+      token,
       student: {
         id: student.id,
         name: student.name,

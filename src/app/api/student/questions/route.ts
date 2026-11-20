@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getStore } from "@/lib/db";
-import { requireStudentById } from "@/lib/auth";
+import { requireStudentAuth } from "@/lib/auth";
 
 export async function GET(request: NextRequest) {
   const sp = request.nextUrl.searchParams;
   const studentId = Number(sp.get("studentId") || "0");
-  if (!studentId || !(await requireStudentById(studentId)))
+  if (!studentId || !(await requireStudentAuth(request, studentId)))
     return NextResponse.json(
       { ok: false, error: "登录已失效，请重新登录" },
       { status: 401 }

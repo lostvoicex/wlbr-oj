@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getStore, canStudentSeeQuestion } from "@/lib/db";
-import { requireStudentById } from "@/lib/auth";
+import { requireStudentAuth } from "@/lib/auth";
 
 /** 选择/判断通用判分：answer ∈ 正确集合则对。 */
 export async function POST(request: NextRequest) {
@@ -8,7 +8,7 @@ export async function POST(request: NextRequest) {
   if (!studentId || !questionId || answer === undefined) {
     return NextResponse.json({ ok: false, error: "参数不完整" });
   }
-  if (!(await requireStudentById(Number(studentId))))
+  if (!(await requireStudentAuth(request, Number(studentId))))
     return NextResponse.json(
       { ok: false, error: "登录已失效，请重新登录" },
       { status: 401 }

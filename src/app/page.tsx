@@ -70,7 +70,7 @@ export default function LoginPage() {
     }
     setLoading(true);
     try {
-      const d = await api<{ ok: boolean; error?: string; student?: any }>(
+      const d = await api<{ ok: boolean; error?: string; token?: string; student?: any }>(
         "/api/auth/student-login",
         {
           method: "POST",
@@ -84,6 +84,7 @@ export default function LoginPage() {
           name: d.student.name,
           classId: d.student.classId,
           className: d.student.className,
+          token: d.token,
         });
         router.replace("/student");
       } else {

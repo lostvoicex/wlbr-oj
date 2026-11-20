@@ -2,6 +2,21 @@ import { Pool } from "pg";
 import { execFileSync } from "child_process";
 import crypto from "crypto";
 
+/**
+ * 知识点命名归一化 SQL 片段：去除空白与常见分隔符（空格/斜杠/顿号/连字符），
+ * 使"输入/输出""输入 输出""输入、输出"等归为同一知识点，避免统计被拆分失真。
+ * 直接内联进 SQL，配合 $n 参数传入归一化后的等值比较值。
+ */
+export function kpNorm(col: string): string {
+  return `COALESCE(NULLIF(regexp_replace(trim(${col}), '[\\s/／、\\-]+', '', 'g'), ''), '未标注')`;
+}
+
+/** 与 kpNorm 等价的 JS 侧归一化，用于把用户/前端传来的知识点名归一到同一形式。 */
+export function kpNormJs(s: string): string {
+  const t = String(s ?? "").trim().replace(/[\s/／、\-]+/g, "");
+  return t || "未标注";
+}
+
 /* ========================================================================== *
  *  数据层说明
  *  本模块已从 SQLite 迁移到平台托管 Postgres（Supabase）。
@@ -851,6 +866,18 @@ class Store {
   }
 
   /* ---------- 作业系统（班级任务安排） ---------- */
+  /** 按知识点（归一化匹配）查本教师题库中可用于针对性练习的题，按难度升序 */
+  async recommendQuestionsByKp(teacherId: number, kp: string, limit = 3): Promise<any[]> {
+    await this.ensure();
+    const r = await this.pool.query(
+      `SELECT id, title, type, difficulty FROM questions
+       WHERE teacher_id=$1 AND status='active' AND ${kpNorm("knowledge_point")}=$2
+       ORDER BY difficulty ASC, id ASC LIMIT $3`,
+      [teacherId, kpNormJs(kp), limit],
+    );
+    return r.rows;
+  }
+
   async createAssignment(
     teacherId: number,
     classId: number,
@@ -1867,6 +1894,7 @@ class Store {
       return { accuracy, level } as const;
     };
 
+    // kpNorm 使用模块级函数（知识点命名归一化）
     const outStudents: any[] = [];
     for (const s of students) {
       // 期间总览
@@ -1880,7 +1908,7 @@ class Store {
 
       // 知识点掌握度
       const kp = await this.pool.query(
-        `SELECT COALESCE(NULLIF(q.knowledge_point,''),'未标注') AS kp,
+        `SELECT ${kpNorm("q.knowledge_point")} AS kp,
                 COUNT(*)::int total, COALESCE(SUM(r.is_correct),0)::int correct
          FROM submissions r JOIN questions q ON r.question_id=q.id
          WHERE r.student_id=$1 ${timeWhere}
@@ -1901,7 +1929,7 @@ class Store {
       for (const w of weakList) {
         const rec = await this.pool.query(
           `SELECT id, title, type, difficulty FROM questions
-           WHERE status='active' AND COALESCE(NULLIF(knowledge_point,''),'未标注')=$1
+           WHERE status='active' AND ${kpNorm("knowledge_point")}=$1
            ORDER BY difficulty ASC, id ASC LIMIT 3`,
           [w.knowledge_point],
         );
@@ -1951,7 +1979,7 @@ class Store {
 
     // 班级整体知识点掌握度
     const ck = await this.pool.query(
-      `SELECT COALESCE(NULLIF(q.knowledge_point,''),'未标注') AS kp,
+      `SELECT ${kpNorm("q.knowledge_point")} AS kp,
               COUNT(*)::int total, COALESCE(SUM(r.is_correct),0)::int correct
        FROM submissions r JOIN questions q ON r.question_id=q.id
        JOIN students st ON r.student_id=st.id
