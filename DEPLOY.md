@@ -103,3 +103,29 @@ docker run -d --name wlbr-oj --restart unless-stopped -p 8080:3000 \
 - **AI 功能报「未配置/欠费」**：检查 `LLM_*` 三项；老师端顶部会有醒目的红字预警。
 - **数据库连不上**：确认 `PGDATABASE_URL` 可达、SSL 参数正确（`?sslmode=require`）。
 - **扩容**：数据库用托管 Postgres（如 Supabase/RDS），判题是进程内 CPU 操作，单机可支撑一个班的量；学生量进一步增大时对无状态前端做多副本横向扩展即可（数据全在 Postgres）。
+
+---
+
+## 七、脱离平台后的自主运维（不依赖任何托管平台）
+
+本仓库代码已**完全自托管**：运行时只依赖「Node 常驻服务 + PostgreSQL + 可选的 OpenAI 兼容 LLM 接口」。
+- **无平台 SDK**：AI 出题 / AI 助教 / 教案上传全部基于开源库与标准 HTTP 接口实现，移除了一切平台专用 SDK。
+- **教案上传本地解析**：pdf(`pdf-parse`) / docx(`mammoth`) / pptx(`jszip`) / txt / md 均在服务进程内解析，不需要对象存储或外部文档服务。
+- **数据全部在 Postgres**：换服务器只需迁数据库 + 重新启动容器。
+
+### 日常维护操作
+| 需求 | 操作 |
+|---|---|
+| 更新代码上线 | `git pull && docker compose up -d --build` |
+| 查看运行日志 | `docker compose logs -f app`（或 `docker logs -f oj-app`） |
+| 重启服务 | `docker compose restart app` |
+| 备份数据库 | `docker exec oj-postgres pg_dump -U oj oj > backup-$(date +%F).sql` |
+| 恢复数据库 | `cat backup.sql \| docker exec -i oj-postgres psql -U oj oj` |
+| 更换 LLM / 密钥 | 改 `.env` 的 `LLM_BASE_URL/LLM_API_KEY/LLM_MODEL`，然后 `docker compose up -d app` |
+| 修改初始密码 | 登录后在界面修改；初始密码仅首次播种读取 `.env` |
+| 调整判题并发 | 在 `.env` 设 `JUDGE_CONCURRENCY`（默认 2），按 CPU/内存调整 |
+
+### 升级依赖
+仅使用 pnpm：`pnpm add <pkg>` / `pnpm update`，禁止 npm/yarn。升级后本地 `pnpm build` 通过再构建镜像上线。
+
+> 建议：生产环境把 Postgres 数据卷（`oj_pgdata`）纳入定期备份；LLM 密钥、数据库密码只放在服务器 `.env`，不要提交进 Git。
