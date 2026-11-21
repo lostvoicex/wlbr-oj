@@ -8,6 +8,7 @@ import { DIFF_LABELS, LANG_LABELS } from "@/lib/constants";
 import { api } from "@/lib/client";
 import { FetchError } from "@/components/error-boundary";
 import { BrandLogo, BRAND_NAME } from "@/components/brand";
+import { ChangePasswordDialog } from "@/components/change-password";
 import { fmtBJShort } from "@/lib/utils";
 
 interface QItem {
@@ -53,6 +54,7 @@ export default function StudentDashboard() {
   });
   const [known, setKnown] = useState<string[]>([]);
   const [fetchErr, setFetchErr] = useState("");
+  const [showPwd, setShowPwd] = useState(false);
   const [retryTick, setRetryTick] = useState(0);
 
   const loadQuestions = useCallback(
@@ -174,6 +176,12 @@ export default function StudentDashboard() {
               正确率 {st.accuracy}%
             </div>
             <button
+              onClick={() => setShowPwd(true)}
+              className="rounded-full bg-white/20 px-4 py-1.5 text-sm hover:bg-white/30"
+            >
+              修改密码
+            </button>
+            <button
               onClick={() => {
                 clearStudent();
                 router.replace("/");
@@ -185,6 +193,15 @@ export default function StudentDashboard() {
           </div>
         </div>
       </header>
+
+      <ChangePasswordDialog
+        open={showPwd}
+        onClose={() => setShowPwd(false)}
+        endpoint="/api/student/password"
+        tokenHeader="x-student-token"
+        tokenCacheKey="oj_student"
+        accent="#8b5cf6"
+      />
 
       <div className="mx-auto max-w-6xl px-5 py-5">
         <div className="mb-4 flex gap-2">

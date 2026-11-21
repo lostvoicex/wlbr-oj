@@ -1,9 +1,14 @@
 import { NextResponse } from "next/server";
 import { getStore, verifyPassword } from "@/lib/db";
 import { signStudentToken } from "@/lib/auth";
+import { rateLimit, clientIp } from "@/lib/rate-limit";
 
 export async function POST(request: Request) {
   try {
+    const rl = rateLimit(`login:student:${clientIp(request)}`, 10, 60_000);
+    if (!rl.ok) {
+      return NextResponse.json({ ok: false, error: `尝试太频繁啦，请 ${rl.retryAfterSec} 秒后再试` }, { status: 429 });
+    }
     const body = await request.json().catch(() => ({}));
     const classId = Number(body.classId);
     const studentId = Number(body.studentId);

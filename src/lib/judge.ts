@@ -7,6 +7,36 @@ import { mkdtempSync, writeFileSync, mkdirSync } from "fs";
 import { tmpdir } from "os";
 import path from "path";
 
+// ---- 判题并发队列（P1）：限制同机同时判题的进程数，超出排队等待 ----
+// 判题是 CPU/IO 密集（g++ 编译、python 运行），与 Web 同机同进程。
+// 用信号量限制并发，避免多学生同时提交时 spawn 过多进程拖垮站点。
+// 排队通过 Promise await 实现，不阻塞 Node 事件循环，其他请求仍可正常处理。
+class Semaphore {
+  private count = 0;
+  private queue: Array<() => void> = [];
+  constructor(private max: number) {}
+  async acquire(): Promise<void> {
+    if (this.count < this.max) {
+      this.count++;
+      return;
+    }
+    await new Promise<void>((resolve) => this.queue.push(resolve));
+    this.count++;
+  }
+  release(): void {
+    this.count--;
+    const next = this.queue.shift();
+    if (next) next();
+  }
+  /** 当前排队等待数（用于观测/日志）。 */
+  get waiting(): number {
+    return this.queue.length;
+  }
+}
+
+const JUDGE_CONCURRENCY = Math.max(1, Number(process.env.JUDGE_CONCURRENCY || 2));
+const judgeSem = new Semaphore(JUDGE_CONCURRENCY);
+
 export interface TestCase {
   input: string;
   output: string;
@@ -232,6 +262,21 @@ export async function judgeProgram(opts: {
   timeLimitMs: number;
   memoryLimitMb?: number;
 }): Promise<RunResult> {
+  await judgeSem.acquire();
+  try {
+    return await judgeProgramInner(opts);
+  } finally {
+    judgeSem.release();
+  }
+}
+
+async function judgeProgramInner(opts: {
+  language: "cpp" | "python";
+  code: string;
+  testCases: TestCase[];
+  timeLimitMs: number;
+  memoryLimitMb?: number;
+}): Promise<RunResult> {
   const { language, code, testCases, timeLimitMs, memoryLimitMb } = opts;
   const cwd = makeWorkdir();
   const limit = Math.max(200, Number(timeLimitMs) || 1000);
@@ -318,6 +363,21 @@ export async function judgeProgram(opts: {
  * 返回：status（AC=顺利跑完 / CE / RE / TLE）+ 实际 stdout / stderr / 耗时。
  */
 export async function runProgramOnce(opts: {
+  language: "cpp" | "python";
+  code: string;
+  stdin: string;
+  timeLimitMs: number;
+  memoryLimitMb?: number;
+}): Promise<RunResult> {
+  await judgeSem.acquire();
+  try {
+    return await runProgramOnceInner(opts);
+  } finally {
+    judgeSem.release();
+  }
+}
+
+async function runProgramOnceInner(opts: {
   language: "cpp" | "python";
   code: string;
   stdin: string;

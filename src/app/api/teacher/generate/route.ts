@@ -3,6 +3,7 @@ import { authTeacher } from "@/lib/auth";
 import { getStore } from "@/lib/db";
 import { inFlightJobId, startGenerationJob } from "@/lib/generation-runner";
 import { getForwardHeaders } from "@/lib/forward";
+import { rateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -13,6 +14,10 @@ export async function POST(req: NextRequest) {
   const teacher = await authTeacher(req);
   if (!teacher) {
     return NextResponse.json({ ok: false, error: "未授权" }, { status: 401 });
+  }
+  const rl = rateLimit(`llm:generate:${teacher.id}`, 5, 60_000);
+  if (!rl.ok) {
+    return NextResponse.json({ ok: false, error: `出题太频繁啦，请 ${rl.retryAfterSec} 秒后再试（AI 出题较耗资源）` }, { status: 429 });
   }
 
   let body: {

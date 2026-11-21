@@ -4,6 +4,7 @@ import { getForwardHeaders } from "@/lib/forward";
 import { LlmError } from "@/lib/llm";
 import { canStudentSeeQuestion } from "@/lib/db";
 import { requireStudentAuth } from "@/lib/auth";
+import { rateLimit } from "@/lib/rate-limit";
 
 export async function POST(request: NextRequest) {
   try {
@@ -12,6 +13,9 @@ export async function POST(request: NextRequest) {
     const studentId = Number(body.studentId || 0);
     if (!(await requireStudentAuth(request, studentId)))
       return NextResponse.json({ ok: false, code: "NO_ACCESS", reply: "登录已失效，请重新登录。", level: body.level, history: [] }, { status: 401 });
+    const rl = rateLimit(`llm:tutor:${studentId}`, 20, 60_000);
+    if (!rl.ok)
+      return NextResponse.json({ ok: false, code: "RATE_LIMIT", reply: `问得太快啦，休息 ${rl.retryAfterSec} 秒再继续～`, level: body.level, history: [] }, { status: 429 });
     if (!(await canStudentSeeQuestion(studentId, Number(body.questionId)))) {
       return NextResponse.json({ ok: false, code: "NO_ACCESS", reply: "这道题好像不在你的习题册里。", level: body.level, history: [] }, { status: 200 });
     }

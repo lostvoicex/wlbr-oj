@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { S3Storage, FetchClient, Config } from "coze-coding-dev-sdk";
 import { authTeacher } from "@/lib/auth";
 import { getForwardHeaders } from "@/lib/forward";
+import { rateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -29,6 +30,10 @@ export async function POST(req: NextRequest) {
   const teacher = await authTeacher(req);
   if (!teacher) {
     return NextResponse.json({ ok: false, error: "未授权" }, { status: 401 });
+  }
+  const rl = rateLimit(`llm:upload:${teacher.id}`, 10, 60_000);
+  if (!rl.ok) {
+    return NextResponse.json({ ok: false, error: `上传太频繁啦，请 ${rl.retryAfterSec} 秒后再试` }, { status: 429 });
   }
 
   let form: FormData;
