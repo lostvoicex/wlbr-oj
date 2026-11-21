@@ -23,6 +23,9 @@ const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
   {
+    // 与 nextVitals 的 files 对齐：import/react 等插件仅在这些文件上注册，
+    // 避免对 .cjs 等未注册插件的文件套用 import/no-cycle 而报 "could not find plugin import"。
+    files: ['**/*.{js,jsx,mjs,ts,tsx,mts,cts}'],
     rules: {
       'import/no-cycle': ['error', { ignoreExternal: true }],
       'react-hooks/set-state-in-effect': 'off',

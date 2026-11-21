@@ -402,6 +402,7 @@ function GenTab() {
     type: "all",
     examSys: "none",
     examLevel: 1,
+    style: "story" as "story" | "luogu",
     lessonText: "",
     description: "",
   });
@@ -711,6 +712,35 @@ function GenTab() {
               )}
             </select>
           </div>
+        </div>
+        {/* 出题风格：故事化 / 洛谷竞赛风格 */}
+        <div className="mt-4">
+          <label className="block text-xs font-bold text-slate-500 mb-2">出题风格</label>
+          <div className="inline-flex flex-wrap gap-1 rounded-full bg-slate-100 p-1">
+            <button
+              type="button"
+              onClick={() => setForm({ ...form, style: "story" })}
+              className={`rounded-full px-4 py-2 text-xs font-bold transition ${
+                form.style === "story" ? "bg-orange-500 text-white shadow" : "text-slate-600 hover:bg-white"
+              }`}
+            >
+              🎨 故事化（情境有趣）
+            </button>
+            <button
+              type="button"
+              onClick={() => setForm({ ...form, style: "luogu" })}
+              className={`rounded-full px-4 py-2 text-xs font-bold transition ${
+                form.style === "luogu" ? "bg-blue-600 text-white shadow" : "text-slate-600 hover:bg-white"
+              }`}
+            >
+              🏆 洛谷风格（竞赛题）
+            </button>
+          </div>
+          {form.style === "luogu" && (
+            <div className="mt-2 text-xs leading-relaxed text-slate-400">
+              仿洛谷竞赛题感：题干简洁严谨，编程题分节呈现（题目描述 / 输入输出 / 数据范围）。题目为 AI 原创，仅借鉴题型风格与严谨表达，不复制洛谷真题。
+            </div>
+          )}
         </div>
         {/* 教案/课件上传 + 教学描述（可选） */}
         <div className="mt-3 rounded-xl border border-dashed border-slate-200 bg-slate-50/60 p-3">

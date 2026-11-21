@@ -25,6 +25,7 @@ export async function POST(req: NextRequest) {
     batchCounts?: { choice?: number; judge?: number; program?: number };
     lessonText?: string;
     description?: string;
+    style?: "story" | "luogu";
   };
   try {
     body = await req.json();
@@ -39,6 +40,7 @@ export async function POST(req: NextRequest) {
   const difficulty = Math.min(5, Math.max(1, Number(body.difficulty) || 1));
   const language = (body.language as "cpp" | "python" | "both") || "cpp";
   const type = (body.type as "choice" | "judge" | "program" | "all") || "all";
+  const style = (body.style === "luogu" ? "luogu" : "story") as "story" | "luogu";
   const examSys = (body.examSys || "none") as string;
   const examLevel = Number(body.examLevel) || undefined;
   const batchCounts = body.batchCounts && typeof body.batchCounts === "object" ? body.batchCounts : undefined;
@@ -63,6 +65,7 @@ export async function POST(req: NextRequest) {
     batchCounts,
     lessonText: lessonText || undefined,
     description: description || undefined,
+    style,
     headers,
   });
   return NextResponse.json({ ok: true, jobId, alreadyRunning: false });

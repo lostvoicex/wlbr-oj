@@ -24,6 +24,8 @@ export interface GenOptions {
   lessonText?: string;
   /** 可选：老师用自然语言描述的出题要求 */
   description?: string;
+  /** 题目风格：story=故事化（默认）/ luogu=洛谷竞赛风格（原创，非抄袭真题） */
+  style?: "story" | "luogu";
   /** 可选：实时进度日志回调（用于 SSE 流式展示验题过程） */
   onProgress?: GenProgress;
 }
@@ -265,13 +267,16 @@ async function callType(
     .join("、");
 
   const isExam = !!opts.examSys && opts.examSys !== "none" && !!EXAM_INFO[opts.examSys];
+  const isLuogu = opts.style === "luogu";
   const base = [
     "你是少儿编程培训机构 OJ 的出题老师，面向 9~12 岁、三年级以上学生。",
     `本批出【${typeLabel(type)}】共 ${count} 道。语言方向：${langCn}；知识点：${opts.knowledgePoint}。`,
     `严格按难度锚定表，不准超纲：${DIFF_RULES[opts.difficulty]}`,
     examPrompt(opts),
     lessonPrompt(opts),
-    `题面必须故事化，从以下场景随机挑选并做组合，尽量新颖：${scenePool}。`,
+    isLuogu
+      ? "题面采用【洛谷竞赛风格】：以清晰的算法/编程任务为核心，表达简洁严谨、竞赛化，可带轻度情境但不强制故事化；数据范围与边界必须明确。【必须原创】，不得抄袭或改写任何真实洛谷题目，仅借鉴其题型风格与严谨表达。"
+      : `题面必须故事化，从以下场景随机挑选并做组合，尽量新颖：${scenePool}。`,
     "【铁律】每次出的题必须与常见套路不同：换故事、换数据、换问法；禁止只替换人名物品名的‘换皮’题。同一批内题目彼此不同。",
     isExam
       ? `本批对标考级的体系与级别已由系统确定，你【不要】输出 exam_ref 字段（系统会按所选体系自动生成统一的考级标签）。请严格贴合【${EXAM_INFO[opts.examSys!].cn}${opts.examLevel ? ` ${opts.examLevel} 级` : ""}】的真实考点出题。`
@@ -282,7 +287,7 @@ async function callType(
   let shapePrompt = "";
   if (type === "choice") {
     shapePrompt = `输出格式：
-{"questions":[{"title":"≤12字小标题","stem":"故事化题面+最后给出设问","options":["A. ...","B. ...","C. ...","D. ..."],"answer":"A 或B或C或D","analysis":"解析：说清正确思路，并逐一指出每个错误选项各自对应的初学者常见误区（如把赋值=当成比较==、循环边界多/少一次、变量未初始化等）"}]}
+{"questions":[{"title":"≤12字小标题","stem":"${isLuogu ? "竞赛风格题干（简洁严谨）+最后给出设问" : "故事化题面+最后给出设问"}","options":["A. ...","B. ...","C. ...","D. ..."],"answer":"A 或B或C或D","analysis":"解析：说清正确思路，并逐一指出每个错误选项各自对应的初学者常见误区（如把赋值=当成比较==、循环边界多/少一次、变量未初始化等）"}]}
 要求：四选项必须齐全且格式为字母+.空格+内容；正确选项位置随机分布；每个错误选项必须对应一个真实常见误区并在解析中点名。`;
   } else if (type === "judge") {
     shapePrompt = `输出格式：
@@ -299,6 +304,9 @@ async function callType(
     shapePrompt = `输出格式：
 {"questions":[{"title":"≤12字小标题","stem":"故事化题面（含输入输出说明与数据范围）","input_format":"第一行/之后若干行输入格式","output_format":"输出格式","samples":[{"input":"样例1输入","output":"样例1输出"},{"input":"样例2输入","output":"样例2输出"}],"test_cases":[{"input":"普通用例1","output":"期望1"},{"input":"边界用例2","output":"期望2"},{"input":"关键用例3","output":"期望3"}],"reference_code":"目标语言的完整参考解答代码","hints":"不给完整答案的提示思路"}]}
 要求：samples 恰好2组、test_cases 恰好3组（覆盖普通情况/边界：0、1、最大值、空、特殊情况）；reference_code 必须是 ${langCn} 完整可运行代码，且【语法严格限制在本题难度范围】：${syntaxBound[opts.difficulty]}。宁可写更朴素简单的解法，也绝不使用超出难度的语法；每个测试用例的输出必须与 reference_code 实际运行结果完全一致（逐字节）。每题 time_limit_ms=1000, memory_limit_mb=256。`;
+    if (isLuogu) {
+      shapePrompt += `\n【洛谷风格排版】stem 只包含两部分：①简洁严谨、竞赛化的"题目描述"（不强制故事化，突出算法任务本身）；②"数据范围与提示"（明确各变量取值范围与边界）。注意：输入格式与输出格式【不要】写进 stem，请分别填到 input_format/output_format 字段，系统会自动拼接展示，避免重复。`;
+    }
   }
 
   const res = await chat({

@@ -18,6 +18,7 @@ export type GenJobParams = {
   batchCounts?: { choice?: number; judge?: number; program?: number };
   lessonText?: string;
   description?: string;
+  style?: "story" | "luogu";
   headers: Record<string, string>;
 };
 
@@ -82,6 +83,7 @@ async function runJob(teacherId: number, jobId: number, params: GenJobParams) {
           batchCounts: params.batchCounts,
           lessonText: params.lessonText,
           description: params.description,
+          style: params.style,
           onProgress: async (lg) => {
             const line = `${lg.level === "ok" ? "✅" : lg.level === "fail" ? "❌" : lg.level === "done" ? "🏁" : ""} ${lg.text}`.trim();
             await log(line);
