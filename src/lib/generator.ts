@@ -20,6 +20,10 @@ export interface GenOptions {
   examLevel?: number;
   /** 题型数量覆盖（默认 单选15/判断10/编程2） */
   batchCounts?: { choice?: number; judge?: number; program?: number };
+  /** 可选：教案/课件解析出的纯文本，AI 据此出当堂课的练习题 */
+  lessonText?: string;
+  /** 可选：老师用自然语言描述的出题要求 */
+  description?: string;
   /** 可选：实时进度日志回调（用于 SSE 流式展示验题过程） */
   onProgress?: GenProgress;
 }
@@ -127,6 +131,21 @@ function examPrompt(opts: GenOptions): string {
   ].join("\n");
 }
 
+/** 教案/课件与教学描述段（注入 prompt），让 AI 依据当堂课内容出题 */
+function lessonPrompt(opts: GenOptions): string {
+  const parts: string[] = [];
+  if (opts.lessonText && opts.lessonText.trim()) {
+    parts.push(
+      "【当堂课教案/课件内容】以下是老师本堂课的教案或课件文字，请【严格依据】其中讲解的知识点、概念、例题与所达到的深度来出题，使题目精准贴合当堂课教学内容，不要超出教案范围：\n" +
+        opts.lessonText.trim(),
+    );
+  }
+  if (opts.description && opts.description.trim()) {
+    parts.push("【老师补充出题要求】请同时满足老师的这些描述：" + opts.description.trim());
+  }
+  return parts.join("\n\n");
+}
+
 // ---------- JSON 容错解析 ----------
 function extractJson(text: string): unknown {
   let s = text.trim();
@@ -230,6 +249,7 @@ async function callType(
     `本批出【${typeLabel(type)}】共 ${count} 道。语言方向：${langCn}；知识点：${opts.knowledgePoint}。`,
     `严格按难度锚定表，不准超纲：${DIFF_RULES[opts.difficulty]}`,
     examPrompt(opts),
+    lessonPrompt(opts),
     `题面必须故事化，从以下场景随机挑选并做组合，尽量新颖：${scenePool}。`,
     "【铁律】每次出的题必须与常见套路不同：换故事、换数据、换问法；禁止只替换人名物品名的‘换皮’题。同一批内题目彼此不同。",
     isExam

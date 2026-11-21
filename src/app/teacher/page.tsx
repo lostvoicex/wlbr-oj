@@ -401,7 +401,40 @@ function GenTab() {
     type: "all",
     examSys: "none",
     examLevel: 1,
+    lessonText: "",
+    description: "",
   });
+  const [uploading, setUploading] = useState(false);
+  const [lessonFileName, setLessonFileName] = useState("");
+  const [uploadErr, setUploadErr] = useState("");
+  const fileInputRef = React.useRef<HTMLInputElement>(null);
+
+  // 上传并解析教案/课件 → 文本填入 form.lessonText
+  async function uploadLesson(file: File) {
+    setUploading(true);
+    setUploadErr("");
+    setLessonFileName("");
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const resp = await fetch("/api/teacher/lesson-upload", {
+        method: "POST",
+        headers: { "x-teacher-token": token() },
+        body: fd,
+      });
+      const j = await resp.json().catch(() => null);
+      if (!resp.ok || !j?.ok) {
+        setUploadErr(j?.error || "教案解析失败，请稍后再试");
+        return;
+      }
+      setForm((f) => ({ ...f, lessonText: j.text || "" }));
+      setLessonFileName(j.fileName || file.name);
+    } catch (e: any) {
+      setUploadErr(e?.message || "网络异常，上传失败");
+    } finally {
+      setUploading(false);
+    }
+  }
   const [status, setStatus] = useState<any>(null);
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<any>(null);
@@ -656,6 +689,69 @@ function GenTab() {
               })()}
             </select>
           </div>
+        </div>
+        {/* 教案/课件上传 + 教学描述（可选） */}
+        <div className="mt-3 rounded-xl border border-dashed border-slate-200 bg-slate-50/60 p-3">
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            <span className="text-xs font-bold text-slate-500">
+              📄 教案 / 课件（可选，上传后据当堂课内容出题）
+            </span>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".pdf,.doc,.docx,.ppt,.pptx,.txt,.md"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) uploadLesson(f);
+                e.target.value = "";
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={uploading}
+              className="rounded-full bg-sky-500 px-3 py-1 text-xs font-bold text-white hover:bg-sky-600 disabled:opacity-50"
+            >
+              {uploading ? "解析中…" : "选择文件"}
+            </button>
+            {lessonFileName && (
+              <span className="text-xs font-bold text-emerald-600">✓ {lessonFileName}</span>
+            )}
+            {form.lessonText && (
+              <button
+                type="button"
+                onClick={() => {
+                  setForm({ ...form, lessonText: "" });
+                  setLessonFileName("");
+                }}
+                className="text-xs text-slate-400 underline hover:text-slate-600"
+              >
+                清除
+              </button>
+            )}
+          </div>
+          <p className="mb-2 text-[11px] text-slate-400">
+            支持 PDF / Word(doc,docx) / PPT(ppt,pptx) / TXT / MD，≤20MB；解析出文字后可在下方编辑。
+          </p>
+          {uploadErr && <p className="mb-2 text-xs font-bold text-rose-500">{uploadErr}</p>}
+          {form.lessonText && (
+            <textarea
+              value={form.lessonText}
+              onChange={(e) => setForm({ ...form, lessonText: e.target.value })}
+              rows={5}
+              className="mb-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs"
+              placeholder="教案解析文本（可编辑）"
+            />
+          )}
+          <label className="mb-1 block text-xs font-bold text-slate-500">📝 教学描述（可选）</label>
+          <textarea
+            value={form.description}
+            onChange={(e) => setForm({ ...form, description: e.target.value })}
+            rows={2}
+            placeholder="如：本堂课讲了 for 循环打印图形，出几道由易到难的打印三角形/矩形题"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+          />
         </div>
         <p className="mt-3 flex items-center justify-between text-xs text-slate-400">
           <span>出题会经过：结构校验 → 沙箱实跑 → 难度超纲检测，全部通过才入库。</span>

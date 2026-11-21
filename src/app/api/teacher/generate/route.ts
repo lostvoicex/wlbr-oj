@@ -23,6 +23,8 @@ export async function POST(req: NextRequest) {
     examSys?: string;
     examLevel?: number;
     batchCounts?: { choice?: number; judge?: number; program?: number };
+    lessonText?: string;
+    description?: string;
   };
   try {
     body = await req.json();
@@ -30,7 +32,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "请求格式错误" }, { status: 400 });
   }
 
-  const kp = (body.knowledgePoint || "").trim();
+  const lessonText = (body.lessonText || "").trim();
+  const description = (body.description || "").trim();
+  // 知识点：教案模式下可缺省（AI 依据教案出题），否则必填
+  const kp = (body.knowledgePoint || "").trim() || (lessonText ? "当堂练习" : "");
   const difficulty = Math.min(5, Math.max(1, Number(body.difficulty) || 1));
   const language = (body.language as "cpp" | "python" | "both") || "cpp";
   const type = (body.type as "choice" | "judge" | "program" | "all") || "all";
@@ -38,7 +43,7 @@ export async function POST(req: NextRequest) {
   const examLevel = Number(body.examLevel) || undefined;
   const batchCounts = body.batchCounts && typeof body.batchCounts === "object" ? body.batchCounts : undefined;
   if (!kp) {
-    return NextResponse.json({ ok: false, error: "知识点不能为空" }, { status: 400 });
+    return NextResponse.json({ ok: false, error: "知识点不能为空（或上传教案/课件）" }, { status: 400 });
   }
 
   // 同一教师已有在途任务，直接返回在途 jobId（页面可续接日志）
@@ -56,6 +61,8 @@ export async function POST(req: NextRequest) {
     examSys,
     examLevel,
     batchCounts,
+    lessonText: lessonText || undefined,
+    description: description || undefined,
     headers,
   });
   return NextResponse.json({ ok: true, jobId, alreadyRunning: false });
