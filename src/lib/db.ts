@@ -1,6 +1,7 @@
 import { Pool } from "pg";
 import { execFileSync } from "child_process";
 import crypto from "crypto";
+import { CONTEST_SYSTEMS_SQL } from "./course";
 
 /**
  * 知识点命名归一化 SQL 片段：去除空白与常见分隔符（空格/斜杠/顿号/连字符），
@@ -2005,7 +2006,30 @@ class Store {
       weakCount: outStudents.reduce((a, b) => a + b.weak.length, 0),
     };
 
-    return { className, period: p, students: outStudents, classKnowledge, summary };
+    // 课程体系统计分布：常规课 / 考级·集训 / 比赛（按题目 exam_sys 归类）
+    const cd = await this.pool.query(
+      `SELECT CASE
+                WHEN q.exam_sys IS NULL OR q.exam_sys='' OR q.exam_sys='none' THEN 'regular'
+                WHEN q.exam_sys IN (${CONTEST_SYSTEMS_SQL}) THEN 'contest'
+                ELSE 'exam' END AS category,
+              COUNT(*)::int total, COALESCE(SUM(r.is_correct),0)::int correct
+       FROM submissions r JOIN questions q ON r.question_id=q.id
+       JOIN students st ON r.student_id=st.id
+       WHERE st.class_id=$1 ${timeWhere}
+       GROUP BY category`,
+      [classId],
+    );
+    const catMap: Record<string, { total: number; correct: number }> = {};
+    for (const row of cd.rows) {
+      catMap[str(row.category)] = { total: num(row.total), correct: num(row.correct) };
+    }
+    const categoryDistribution = (["regular", "exam", "contest"] as const).map((cat) => {
+      const t = catMap[cat]?.total || 0;
+      const c = catMap[cat]?.correct || 0;
+      return { category: cat, total: t, correct: c, accuracy: t ? Math.round((c / t) * 100) : 0 };
+    });
+
+    return { className, period: p, students: outStudents, classKnowledge, summary, categoryDistribution };
   }
 
   /* ---------- 管理员全局看板（只读，查全库，不带 teacher_id 过滤） ---------- */

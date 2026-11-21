@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { CATEGORY_LABEL, CATEGORY_COLOR } from "@/lib/course";
 
 /* ---------- 带教师 token 的请求 ---------- */
 async function tget<T>(path: string): Promise<T> {
@@ -40,6 +41,80 @@ const PERIODS: Array<{ key: string; label: string }> = [
   { key: "year", label: "年度报告" },
   { key: "all", label: "全部" },
 ];
+
+/** 课程体系分布图：常规课 / 考级·集训 / 比赛 的做题占比（环形图）+ 各类正确率 */
+function CategoryChart({ items }: { items: any[] }) {
+  const total = items.reduce((a, b) => a + (b.total || 0), 0);
+  if (!items?.length || total === 0) {
+    return <p className="py-3 text-xs text-slate-400">该时间段暂无做题记录，无法统计课程分布</p>;
+  }
+  const cx = 80;
+  const cy = 80;
+  const R = 60;
+  const IR = 38;
+  const pol = (ang: number, rad: number): [number, number] => [cx + rad * Math.cos(ang), cy + rad * Math.sin(ang)];
+  const segsRaw = items.filter((i) => i.total > 0);
+  const segs: any[] = [];
+  let angle = -Math.PI / 2;
+  for (const it of segsRaw) {
+    const frac = it.total / total;
+    const a0 = angle;
+    angle += frac * 2 * Math.PI;
+    segs.push({ ...it, a0, a1: angle });
+  }
+  const arcPath = (a0: number, a1: number) => {
+    const large = a1 - a0 > Math.PI ? 1 : 0;
+    const [x0, y0] = pol(a0, R);
+    const [x1, y1] = pol(a1, R);
+    const [x2, y2] = pol(a1, IR);
+    const [x3, y3] = pol(a0, IR);
+    return `M${x0.toFixed(2)},${y0.toFixed(2)} A${R},${R} 0 ${large} 1 ${x1.toFixed(2)},${y1.toFixed(2)} L${x2.toFixed(2)},${y2.toFixed(2)} A${IR},${IR} 0 ${large} 0 ${x3.toFixed(2)},${y3.toFixed(2)} Z`;
+  };
+  const accColor = (a: number) => (a >= 80 ? "text-emerald-600" : a >= 60 ? "text-amber-500" : "text-rose-500");
+
+  return (
+    <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-center sm:gap-6">
+      <svg viewBox="0 0 160 160" className="h-36 w-36 shrink-0" role="img" aria-label="课程分布环形图">
+        {segs.length === 1 ? (
+          <circle cx={cx} cy={cy} r={(R + IR) / 2} fill="none" stroke={CATEGORY_COLOR[segs[0].category as keyof typeof CATEGORY_COLOR]} strokeWidth={R - IR} />
+        ) : (
+          segs.map((s) => (
+            <path key={s.category} d={arcPath(s.a0, s.a1)} fill={CATEGORY_COLOR[s.category as keyof typeof CATEGORY_COLOR]}>
+              <title>{`${CATEGORY_LABEL[s.category as keyof typeof CATEGORY_LABEL]} ${s.total}题（${Math.round((s.total / total) * 100)}%）`}</title>
+            </path>
+          ))
+        )}
+        <text x={cx} y={cy - 4} textAnchor="middle" fontSize="20" fontWeight="800" fill="#334155">
+          {total}
+        </text>
+        <text x={cx} y={cy + 14} textAnchor="middle" fontSize="10" fill="#94a3b8">
+          总题数
+        </text>
+      </svg>
+      <div className="w-full flex-1 space-y-2">
+        {items.map((it) => {
+          const cat = it.category as keyof typeof CATEGORY_LABEL;
+          const pct = total ? Math.round((it.total / total) * 100) : 0;
+          return (
+            <div key={it.category} className="flex items-center gap-2">
+              <span className="h-3 w-3 shrink-0 rounded-sm" style={{ background: CATEGORY_COLOR[cat] }} />
+              <span className="w-20 shrink-0 text-xs font-bold text-slate-600">{CATEGORY_LABEL[cat]}</span>
+              <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-slate-100">
+                <div className="h-full rounded-full" style={{ width: `${pct}%`, background: CATEGORY_COLOR[cat] }} />
+              </div>
+              <span className="w-16 shrink-0 text-right text-xs text-slate-500">
+                {it.total}题·{pct}%
+              </span>
+              <span className={`w-12 shrink-0 text-right text-xs font-bold ${accColor(it.accuracy)}`}>
+                {it.total > 0 ? `${it.accuracy}%` : "—"}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 function KnowledgeBar({ k }: { k: any }) {
   const lv = LEVEL[k.level] || LEVEL.none;
@@ -237,6 +312,14 @@ export default function LearningAnalytics({ classId }: { classId: number | null 
               </div>
             ))}
           </div>
+
+          {/* 课程体系分布：常规课 / 考级·集训 / 比赛 */}
+          {data.categoryDistribution && (
+            <div className="mb-5 rounded-xl border border-slate-100 p-4">
+              <div className="mb-3 text-sm font-bold text-slate-700">🎯 课程分布 · 常规课 / 考级 / 比赛</div>
+              <CategoryChart items={data.categoryDistribution} />
+            </div>
+          )}
 
           {/* 班级知识点整体掌握 */}
           {data.classKnowledge?.length > 0 && (

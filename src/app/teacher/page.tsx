@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { DIFF_LABELS, LANG_LABELS } from "@/lib/constants";
+import { categoryOfExamSys } from "@/lib/course";
 import { api as req } from "@/lib/client";
 import { BrandLogo, BRAND_NAME } from "@/components/brand";
 import { AssignBlock } from "@/components/teacher/assign-block";
@@ -527,6 +528,9 @@ function GenTab() {
     };
   }, [poll]);
 
+  // 比赛体系无数字级别，提交时省略 examLevel
+  const isContest = categoryOfExamSys(form.examSys) === "contest";
+
   async function generate() {
     setRunning(true);
     setResult(null);
@@ -548,7 +552,12 @@ function GenTab() {
       const resp = await fetch("/api/teacher/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-teacher-token": token() },
-        body: JSON.stringify({ ...form, type: resolved.type, batchCounts: resolved.batchCounts }),
+        body: JSON.stringify({
+          ...form,
+          type: resolved.type,
+          batchCounts: resolved.batchCounts,
+          examLevel: isContest ? undefined : form.examLevel,
+        }),
       });
       const j = await resp.json().catch(() => null);
       if (!resp.ok || !j?.jobId) {
@@ -658,35 +667,48 @@ function GenTab() {
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <div>
             <label className="mb-1 block text-xs font-bold text-slate-500">
-              对标考级（可选）
+              对标体系（可选）
             </label>
             <select
               value={form.examSys}
               onChange={(e) => setForm({ ...form, examSys: e.target.value })}
               className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
             >
-              <option value="none">不对标（通用难度）</option>
-              <option value="gesp-cpp">GESP-C++（CCF）</option>
-              <option value="gesp-python">GESP-Python（CCF）</option>
-              <option value="cle-cpp">CLE-C++（电子学会）</option>
-              <option value="cle-py">CLE-Python（电子学会）</option>
+              <option value="none">不对标（常规课 · 通用难度）</option>
+              <optgroup label="考级 · 集训">
+                <option value="gesp-cpp">GESP-C++（CCF）</option>
+                <option value="gesp-python">GESP-Python（CCF）</option>
+                <option value="cle-cpp">CLE-C++（电子学会）</option>
+                <option value="cle-py">CLE-Python（电子学会）</option>
+              </optgroup>
+              <optgroup label="比赛 · 竞赛集训">
+                <option value="csp-j">CSP-J 入门组</option>
+                <option value="csp-s">CSP-S 提高组</option>
+                <option value="noip">NOIP 信息学奥赛</option>
+                <option value="lanqiao">蓝桥杯青少组</option>
+              </optgroup>
             </select>
           </div>
           <div>
             <label className="mb-1 block text-xs font-bold text-slate-500">级别</label>
             <select
-              value={form.examLevel}
+              value={isContest ? 0 : form.examLevel}
               onChange={(e) => setForm({ ...form, examLevel: Number(e.target.value) })}
-              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+              disabled={isContest}
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm disabled:opacity-60"
             >
-              {(() => {
-                const max = form.examSys === "cle-cpp" ? 10 : form.examSys === "cle-py" ? 6 : 8;
-                return Array.from({ length: max }, (_, i) => i + 1).map((lv) => (
-                  <option key={lv} value={lv}>
-                    {lv} 级
-                  </option>
-                ));
-              })()}
+              {isContest ? (
+                <option value={0}>不适用（比赛无级别）</option>
+              ) : (
+                (() => {
+                  const max = form.examSys === "cle-cpp" ? 10 : form.examSys === "cle-py" ? 6 : 8;
+                  return Array.from({ length: max }, (_, i) => i + 1).map((lv) => (
+                    <option key={lv} value={lv}>
+                      {lv} 级
+                    </option>
+                  ));
+                })()
+              )}
             </select>
           </div>
         </div>
