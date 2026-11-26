@@ -48,5 +48,5 @@ COPY --from=build /app/public ./public
 ENV PORT=3000
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
-  CMD curl -fs http://localhost:3000/ -o /dev/null || exit 1
+  CMD curl -fs "http://localhost:${PORT:-3000}/" -o /dev/null || exit 1
 CMD ["node", "dist/server.js"]

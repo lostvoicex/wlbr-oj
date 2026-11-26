@@ -60,6 +60,17 @@ function resolveEnv(): Record<string, string> {
   return _pgEnv!;
 }
 
+/** 依据连接目标与 sslmode 决定是否启用 SSL：容器内网/本地库默认关闭，托管库默认开启。 */
+function resolveSsl(host: string, sslmode: string): false | { rejectUnauthorized: boolean } {
+  const mode = (sslmode || "").toLowerCase();
+  if (mode === "disable" || mode === "allow" || mode === "prefer") return false;
+  if (mode === "require" || mode === "verify-ca" || mode === "verify-full") {
+    return { rejectUnauthorized: false };
+  }
+  if (["db", "postgres", "localhost", "127.0.0.1", "::1"].includes(host)) return false;
+  return { rejectUnauthorized: false };
+}
+
 function makePool(): Pool {
   const env = resolveEnv();
   const url = env.PGDATABASE_URL || "";
@@ -84,14 +95,14 @@ function makePool(): Pool {
     cfg.database = decodeURIComponent(u.pathname.replace(/^\//, "")) || env.PGDATABASE || "postgres";
     cfg.user = decodeURIComponent(u.username) || env.PGUSER || "postgres";
     cfg.password = u.password ? decodeURIComponent(u.password) : env.PGPASSWORD;
-    cfg.ssl = { rejectUnauthorized: false };
+    cfg.ssl = resolveSsl(cfg.host, u.searchParams.get("sslmode") || env.PGSSLMODE || "");
   } else {
     cfg.host = env.PGHOST || "localhost";
     cfg.port = Number(env.PGPORT || 5432);
     cfg.user = env.PGUSER || "postgres";
     cfg.password = env.PGPASSWORD;
     cfg.database = env.PGDATABASE || "postgres";
-    cfg.ssl = { rejectUnauthorized: false };
+    cfg.ssl = resolveSsl(cfg.host, env.PGSSLMODE || "");
   }
   const p = new Pool(cfg);
   // 兜底：吞掉空闲连接上的异常，防止 unhandled rejection 拖垮进程
