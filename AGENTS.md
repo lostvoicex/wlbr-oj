@@ -1,9 +1,10 @@
 # AGENTS.md
 
 ## 项目概览
-少儿编程培训机构 OJ 在线刷题系统（全栈 Next.js 应用）。双角色：
-- **学生端**：从班级名单选名字 + 密码登录；题库（单选/判断/编程）刷题、记录、统计；答题页面单题作答、编程题浏览器内编辑器 + 判题；AI 助教四层渐进引导悬浮窗。
-- **老师端**（独立密码）：班级与学生管理（批量导入）；AI 出题引擎（LLM 生成→自动验证→入库）；题库管理；班级数据统计。
+少儿编程培训机构 OJ 在线刷题系统（全栈 Next.js 应用）。品牌名「瓦力贝尔成长智学平台」。三角色：
+- **学生端**：从班级名单选名字 + 密码登录；题库（单选/多选/判断/编程）刷题、记录、统计；整卷作答（任务/试卷）；答题页面单题作答、编程题浏览器内编辑器 + 判题；AI 助教四层渐进引导悬浮窗。
+- **老师端**（独立密码）：班级与学生管理（批量导入）；AI 出题引擎（LLM 生成→自动验证→入库，自定义题型与题量，支持多选题）；AI 结果一键组卷并发布（立即/定时）；题库管理（知识点索引筛选）；课表 CSV 导入→预览纠错→自动定时发布；班级数据统计。
+- **家长端**（只读）：学生专属 10 位报告码进入，查看整体进度、知识点掌握、近期作答记录和任务完成情况，不展示其他学生信息。
 
 ## 技术栈
 - Next.js 16 (App Router) / React 19 / TypeScript 5 / Tailwind CSS 4 / shadcn-ui 风格。
@@ -16,15 +17,17 @@
 
 ## 目录结构
 ```
-src/lib/           # db / llm / judge / generator / tutor / auth / session / constants / forward
+src/lib/           # db / llm / judge / generator / tutor / auth / session / constants / forward / answers / question-types / schedule / teacher-client
 src/app/           # 路由与页面（app router）
   page.tsx         # 学生登录
   student/page.tsx # 学生首页（题库/记录/统计）
   question/[id]/page.tsx  # 单题答题（含 AI 助教）
+  assignment/[id]/page.tsx # 学生整卷作答（任务/试卷）
+  parent/page.tsx  # 家长只读报告（报告码进入）
   teacher/login/page.tsx  # 老师登录
-  teacher/page.tsx        # 老师管理控制台
+  teacher/page.tsx        # 老师管理控制台（出题/题库/班级/数据/课表）
   api/             # 全部后端接口
-src/components/    # markdown / code-editor / ai-tutor
+src/components/    # markdown / code-editor / ai-tutor / brand / learning-analytics / teacher (assign-block, generated-paper, schedule-import, archive-tab)
 src/hooks/         # use-student（学生会话）
 src/lib/client.ts  # 前端统一 API 封装（try/catch、ok、content-type、非 JSON 安全）
 src/components/error-boundary.tsx  # 全局错误边界 + FetchError 重试块
@@ -37,17 +40,41 @@ src/components/error-boundary.tsx  # 全局错误边界 + FetchError 重试块
 - 接口验证：通过 `test_run` 对 `localhost:5000/api/*` 冒烟测试。LLM 相关（出题/助教）调用耗时 >10s，不适合在 test_run 的 10s 上限内测，需单独手动验证。
 
 ## 关键数据模型（表）
-- `classes`(id,name)、`students`(id,class_id,name,password[scrypt 哈希])
-- `questions`(type[choice|judge|program], language[cpp|python|both], knowledge_point, difficulty 1-5, title, stem, options(JSON), answer, analysis, reference_code, test_cases(JSON), time_limit_ms, memory_limit_mb, submit_count, correct_count)
-- `records`(student_id, question_id, submitted, result[AC/WA/TLE/RE/CE/correct/wrong], is_correct)
+- `classes`(id,name,teacher_id,code)、`students`(id,class_id,name,password[scrypt 哈希],parent_code[10位报告码])
+- `questions`(type[choice|multi|judge|program], language[cpp|python|both], knowledge_point, difficulty 1-5, title, stem, options(JSON), answer, analysis, reference_code, test_cases(JSON), time_limit_ms, memory_limit_mb, submit_count, correct_count, teacher_id, exam_sys, exam_level)
+- `assignments`(id,class_id,title,publish_at,deadline,ended,teacher_id) + `assignment_items`(assignment_id,question_id) + `assignment_progress`(assignment_id,student_id,question_id,is_correct)
+- `submissions`(student_id, question_id, type, result[AC/WA/TLE/RE/CE/correct/wrong], is_correct)
 - `guidance`(student_id, question_id UNIQUE, level 0-3, stuck_rounds, history(JSON))
 - `settings`(teacher_password_hash, teacher_secret)
+- 多选题(type=multi)：options 为 JSON 数组，answer 为逗号分隔的字母（如 "A,C"），判分时集合完全匹配才算正确。
 
 ## 生成初始数据
 `getStore()` 首次调用时 seed：老师密码（环境变量 `TEACHER_PASSWORD`，缺省 `oj2026`；登录页小字标注「初始密码：oj2026（登录后请修改）」）；演示班「启蒙一班 · 演示班」(4 名学生：小阳/小宇/小涵/小艺，密码 `123456`)；4 道样例题（单选/判断/编程·Python/编程·C++）。初始化时调用一次 `curl .../api/classes` 即可触发。
 
 ## 数据表（public schema）
-`classes` / `students` / `questions` / `submissions` / `stats` / `tutor_states` / `settings`（含 `teacher_password_hash`、`teacher_secret`）。
+`classes` / `students` / `questions` / `submissions` / `assignments` / `assignment_items` / `assignment_progress` / `stats` / `tutor_states` / `settings`（含 `teacher_password_hash`、`teacher_secret`）。
+
+## 多选题与自定义题量
+- 题型联合：`choice | multi | judge | program`，类型标签定义在 `src/lib/question-types.ts`，常量在 `src/lib/constants.ts`（TYPE_LABELS）。
+- 多选答案格式：逗号分隔字母（如 `"A,C"`），判分逻辑在 `src/lib/answers.ts`（`judgeChoiceAnswer`），集合完全匹配才算正确。
+- AI 生成：`src/lib/generator.ts` 支持 `multi` 类型，prompt 和结构化输出独立。教师端可自定义各题型题量（choice/multi 0-20，program 0-10，合计 ≤40）。
+- 学生作答：单题页和整卷页均使用方形复选框多选，提交后锁定答案并展示所有正确选项。
+
+## AI 组卷与定时发布
+- AI 出题完成后，`src/components/teacher/generated-paper.tsx` 展示组卷面板：自动勾选全部新题，可取消勾选，填写试卷名称，选择班级，立即发布或定时发布。
+- 后端 `/api/teacher/assignments` POST 支持 `publishAt` 参数（ISO 时间字符串），存入 `assignments.publish_at`。
+- 学生端查询任务时按 `publish_at IS NULL OR publish_at <= now()` 过滤，未到发布时间的任务不可见、不可进入。
+- 老师端任务列表展示定时发布状态和计划时间。
+
+## 课表 CSV 导入
+- `src/lib/schedule.ts`：CSV 解析（班级/发布时间/上课内容/知识点/题量/截止时间），日期解析支持 `YYYY-MM-DD HH:mm` 格式。
+- `/api/teacher/schedule-import` POST：`confirm=false` 返回预览（逐行匹配班级、按知识点抽题、错误提示）；`confirm=true` 批量创建定时任务。
+- `src/components/teacher/schedule-import.tsx`：上传 CSV → 预览与纠错 → 确认导入三步流程。
+
+## 家长只读报告
+- 学生表 `parent_code` 字段（10 位，`ABCDEFGHJKLMNPQRSTUVWXYZ23456789`，无 0/1/O/I），`ensure()` 时自动补齐历史学生。
+- `/api/parent/report?code=XXX` GET：返回学生信息、答题统计、14 天每日趋势、知识点掌握、近期 10 条作答记录、已发布任务进度。
+- `src/app/parent/page.tsx`：输入报告码 → 只读展示，不涉及登录体系迁移。
 
 ## 前端容错约定（P0-2）
 所有接口请求统一走 `src/lib/client.ts` 的 `api()`（包裹 try/catch、校验 `r.ok` 与 content-type、非 JSON 安全、`ApiError` 友好文案）；`layout.tsx` 已包全局 `ErrorBoundary`，页面区分「加载失败（FetchError + 重试）」与「空数据」两种状态，接口 500 不得表述为“没有数据”。

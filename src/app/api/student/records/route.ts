@@ -16,6 +16,7 @@ export async function GET(request: NextRequest) {
   const rows = await store.recordsByStudent(studentId);
   const typeLabel: Record<string, string> = {
     choice: "单选",
+    multi: "多选",
     judge: "判断",
     program: "编程",
   };

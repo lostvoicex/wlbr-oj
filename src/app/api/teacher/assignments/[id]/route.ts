@@ -40,6 +40,7 @@ export async function GET(
       class_id: a.class_id,
       className: cls ? String(cls.name) : "",
       title: a.title,
+      publish_at: a.publish_at,
       deadline: a.deadline,
       ended: a.ended,
       created_at: a.created_at,

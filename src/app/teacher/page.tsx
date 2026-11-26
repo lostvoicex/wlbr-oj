@@ -11,9 +11,13 @@ import { ArchiveTab } from "@/components/teacher/archive-tab";
 import { ChangePasswordButton } from "@/components/change-password";
 import { ChangeUsernameButton } from "@/components/change-username";
 import LearningAnalytics from "@/components/learning-analytics";
+import { GeneratedPaper } from "@/components/teacher/generated-paper";
+import { ScheduleImport } from "@/components/teacher/schedule-import";
+import { normalizeAnswer } from "@/lib/answers";
 
 const TYPE_LABEL: Record<string, string> = {
   choice: "单选",
+  multi: "多选",
   judge: "判断",
   program: "编程",
 };
@@ -131,8 +135,9 @@ export default function TeacherAdmin() {
           {(
             [
               ["class", "👥 班级与学生"],
-              ["gen", "🤖 AI 出题"],
-              ["bank", "🗂 题库管理"],
+              ["gen", "🤖 AI 出题组卷"],
+              ["bank", "🗂 题库与知识点"],
+              ["schedule", "📅 课表导入"],
               ["archive", "🗂️ 教学记录"],
               ["data", "📊 班级数据"],
             ] as const
@@ -260,7 +265,16 @@ function ClassCard({ cls, onChanged }: { cls: any; onChanged: () => void }) {
       setMsg("班级码已复制，发给学生即可进入");
       setTimeout(() => setMsg(""), 2500);
     } catch {
-      /* ignore */
+      setMsg(`请手动复制班级码：${code}`);
+    }
+  }
+  async function copyParentCode(code: string, name: string) {
+    try {
+      await navigator.clipboard.writeText(code);
+      setMsg(`已复制 ${name} 的家长报告码，家长可在首页「家长报告」中查看`);
+      setTimeout(() => setMsg(""), 4500);
+    } catch {
+      setMsg(`${name} 的家长报告码：${code}`);
     }
   }
   async function delClass() {
@@ -305,9 +319,26 @@ function ClassCard({ cls, onChanged }: { cls: any; onChanged: () => void }) {
             className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-3 py-1 text-sm"
           >
             {s.name}
+            {s.parentCode && (
+              <button
+                onClick={() => copyParentCode(s.parentCode, s.name)}
+                className="rounded-full bg-sky-100 px-2 py-0.5 text-xs font-bold text-sky-700 hover:bg-sky-200"
+                title={`家长报告码：${s.parentCode}，点击复制`}
+              >
+                家长报告
+              </button>
+            )}
+            <button
+              onClick={() => resetPwd(s.id, s.name)}
+              className="text-xs text-slate-400 hover:text-sky-600"
+              title="重置学生密码"
+            >
+              重置密码
+            </button>
             <button
               onClick={() => delStudent(s.id)}
               className="text-slate-400 hover:text-rose-500"
+              title="删除学生"
             >
               ✕
             </button>
@@ -406,17 +437,23 @@ function GenTab() {
     knowledgePoint: "顺序结构",
     difficulty: 1,
     language: "cpp",
-    type: "all",
+    type: "choice",
     examSys: "none",
     examLevel: 1,
     style: "story" as "story" | "luogu",
     lessonText: "",
     description: "",
   });
+  const [counts, setCounts] = useState<Record<string, number>>({ choice: 15, multi: 10, judge: 10, program: 2 });
+  const [classList, setClassList] = useState<any[]>([]);
   const [uploading, setUploading] = useState(false);
   const [lessonFileName, setLessonFileName] = useState("");
   const [uploadErr, setUploadErr] = useState("");
   const fileInputRef = React.useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    tapi("/api/teacher/classes").then((d) => setClassList(d.classes || []));
+  }, []);
 
   // 上传并解析教案/课件 → 文本填入 form.lessonText
   async function uploadLesson(file: File) {
@@ -544,26 +581,22 @@ function GenTab() {
     setResult(null);
     setLogs([{ level: "info", text: "🚀 开始出题，验题流水线启动…" }]);
     try {
-      // 题型复合档位 → {type, batchCounts}
-      const presets: Record<
-        string,
-        { type: string; batchCounts?: { choice?: number; judge?: number; program?: number } }
-      > = {
-        all: { type: "all" },
-        choice15: { type: "choice" },
-        choice5: { type: "choice", batchCounts: { choice: 5 } },
-        judge10: { type: "judge" },
-        judge5: { type: "judge", batchCounts: { judge: 5 } },
-        program2: { type: "program" },
-      };
-      const resolved = presets[form.type] || { type: "all" };
+      const batchCounts = form.type === "all"
+        ? counts
+        : { [form.type]: counts[form.type as keyof typeof counts] };
+      const total = Object.values(batchCounts).reduce((sum, value) => sum + (value || 0), 0);
+      if (total < 1 || total > 40) {
+        setResult({ ok: false, error: "本次题量需在 1～40 道之间，单类最多 20 道" });
+        setRunning(false);
+        return;
+      }
       const resp = await fetch("/api/teacher/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-teacher-token": token() },
         body: JSON.stringify({
           ...form,
-          type: resolved.type,
-          batchCounts: resolved.batchCounts,
+          type: form.type,
+          batchCounts,
           examLevel: isContest ? undefined : form.examLevel,
         }),
       });
@@ -663,14 +696,31 @@ function GenTab() {
               onChange={(e) => setForm({ ...form, type: e.target.value })}
               className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
             >
-              <option value="all">全部（单选15+判断10+编程2）</option>
-              <option value="choice15">单选 ×15</option>
-              <option value="choice5">单选 ×5</option>
-              <option value="judge10">判断 ×10</option>
-              <option value="judge5">判断 ×5</option>
-              <option value="program2">编程 ×2</option>
+              <option value="all">混合题型 · 分别设置题量</option>
+              <option value="choice">单选题</option>
+              <option value="multi">多选题</option>
+              <option value="judge">判断题</option>
+              <option value="program">编程题</option>
             </select>
           </div>
+        </div>
+        <div className="mt-3 rounded-xl bg-orange-50/70 p-3">
+          <div className="mb-2 flex items-center justify-between">
+            <label className="text-xs font-bold text-slate-600">自定义题目数量</label>
+            <span className="text-xs text-slate-500">客观题每种 0～20 道，编程题最多 10 道，合计最多 40 道</span>
+          </div>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {(["choice", "multi", "judge", "program"] as const).map((type) => {
+              const enabled = form.type === "all" || form.type === type;
+              return <label key={type} className={enabled ? "text-xs font-semibold text-slate-600" : "text-xs text-slate-400"}>
+                {TYPE_LABEL[type]}
+                <input type="number" min={form.type === "all" ? 0 : 1} max={type === "program" ? 10 : 20} disabled={!enabled} value={counts[type]}
+                  onChange={(e) => setCounts((old) => ({ ...old, [type]: Math.min(type === "program" ? 10 : 20, Math.max(0, Number(e.target.value))) }))}
+                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm disabled:bg-slate-100 disabled:text-slate-400" />
+              </label>;
+            })}
+          </div>
+          <p className="mt-2 text-xs leading-5 text-slate-500">生成并通过验证的题目可勾选后组成一套试卷，立即发布或定时发布；题目仍保留在题库中供下次复用。</p>
         </div>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <div>
@@ -904,6 +954,9 @@ function GenTab() {
           </ul>
         </div>
       )}
+      {result?.ok && Array.isArray(result.inserted) && result.inserted.some((q: any) => q.id) && (
+        <GeneratedPaper questions={result.inserted} classes={classList} knowledgePoint={form.knowledgePoint} />
+      )}
     </section>
   );
 }
@@ -914,9 +967,39 @@ function BankTab() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [checked, setChecked] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState(false);
-  const refresh = () => tapi("/api/teacher/questions").then((d) => setList(d.questions || []));
+  const [fType, setFType] = useState("all");
+  const [fKp, setFKp] = useState("");
+  const [fText, setFText] = useState("");
+  const [kpOptions, setKpOptions] = useState<string[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState("");
+
+  async function load(type = fType, kp = fKp, text = fText) {
+    setLoading(true);
+    setLoadError("");
+    try {
+      const params = new URLSearchParams();
+      if (type !== "all") params.set("type", type);
+      if (kp.trim()) params.set("kp", kp.trim());
+      if (text.trim()) params.set("q", text.trim());
+      const d = await tapi(`/api/teacher/questions?${params.toString()}`);
+      const questions = d.questions || [];
+      setList(questions);
+      setChecked(new Set());
+      if (!type || type === "all" || !kp) {
+        setKpOptions((old) => Array.from(new Set([...old, ...questions.map((q: any) => q.knowledge_point).filter(Boolean)])).sort() as string[]);
+      }
+    } catch (e) {
+      setLoadError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }
+  const refresh = () => load();
   useEffect(() => {
-    refresh();
+    load("all", "", "");
+    // 题库筛选由老师主动触发，避免每次输入都请求。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   async function openDetail(id: number) {
@@ -1010,6 +1093,27 @@ function BankTab() {
           </button>
         </div>
       </div>
+      <div className="mb-4 rounded-2xl border border-blue-100 bg-blue-50/50 p-3">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <p className="text-sm font-bold text-slate-700">知识点索引</p>
+          <span className="text-xs text-slate-500">当前结果 {list.length} 题 · 点击筛选查看</span>
+        </div>
+        <div className="grid gap-2 sm:grid-cols-[140px_1fr_1fr_auto]">
+          <select value={fType} onChange={(e) => setFType(e.target.value)} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm">
+            <option value="all">全部题型</option><option value="choice">单选题</option><option value="multi">多选题</option><option value="judge">判断题</option><option value="program">编程题</option>
+          </select>
+          <input value={fKp} onChange={(e) => setFKp(e.target.value)} onKeyDown={(e) => e.key === "Enter" && load()} list="bank-knowledge-points" placeholder="输入或选择知识点，如：循环" className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" />
+          <datalist id="bank-knowledge-points">{kpOptions.map((kp) => <option key={kp} value={kp} />)}</datalist>
+          <input value={fText} onChange={(e) => setFText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && load()} placeholder="标题 / 题干关键词" className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" />
+          <div className="flex gap-2">
+            <button onClick={() => load()} disabled={loading} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">{loading ? "查询中…" : "筛选"}</button>
+            <button onClick={() => { setFType("all"); setFKp(""); setFText(""); load("all", "", ""); }} className="rounded-lg bg-white px-3 py-2 text-sm text-slate-600">清空</button>
+          </div>
+        </div>
+        {kpOptions.length > 0 && <div className="mt-2 flex max-h-20 flex-wrap gap-1.5 overflow-y-auto">{kpOptions.map((kp) => <button key={kp} onClick={() => { setFKp(kp); load(fType, kp, fText); }} className={`rounded-full px-2.5 py-1 text-xs ${fKp === kp ? "bg-blue-600 text-white" : "bg-white text-blue-700"}`}>{kp}</button>)}</div>}
+      </div>
+      {loadError && <div className="mb-3 rounded-xl bg-red-50 p-3 text-sm text-red-700">题库加载失败：{loadError}<button onClick={() => load()} className="ml-2 font-bold underline">重试</button></div>}
+      {!loading && !loadError && list.length === 0 && <p className="mb-3 rounded-xl bg-slate-50 p-4 text-center text-sm text-slate-500">这个知识点或筛选条件下还没有题目，可以清空筛选或先去 AI 出题。</p>}
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
@@ -1180,14 +1284,11 @@ function BankTab() {
             </div>
 
             {/* 选择题选项 + 答案 */}
-            {detail.type === "choice" && detail.options?.length > 0 && (
+            {(detail.type === "choice" || detail.type === "multi") && detail.options?.length > 0 && (
               <div className="mb-4 space-y-1 text-sm">
                 {detail.options.map((opt: string, i: number) => {
                   const letter = String.fromCharCode(65 + i);
-                  const isAns =
-                    detail.answer === letter ||
-                    detail.answer === String(i) ||
-                    detail.answer === opt;
+                  const isAns = normalizeAnswer(detail.answer, detail.type).includes(letter) || detail.answer === opt;
                   return (
                     <div
                       key={i}

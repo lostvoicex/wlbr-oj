@@ -5,8 +5,9 @@
 import { chat } from "./llm";
 import { getStore } from "./db";
 import { verifyReferenceCode } from "./judge";
+import { isValidMultiKey, normalizeMultiAnswer } from "./answers";
 
-export type GenType = "choice" | "judge" | "program";
+export type GenType = "choice" | "multi" | "judge" | "program";
 
 export interface GenOptions {
   knowledgePoint: string;
@@ -19,7 +20,7 @@ export interface GenOptions {
   /** 考级级别 1-8 */
   examLevel?: number;
   /** 题型数量覆盖（默认 单选15/判断10/编程2） */
-  batchCounts?: { choice?: number; judge?: number; program?: number };
+  batchCounts?: Partial<Record<GenType, number>>;
   /** 可选：教案/课件解析出的纯文本，AI 据此出当堂课的练习题 */
   lessonText?: string;
   /** 可选：老师用自然语言描述的出题要求 */
@@ -246,6 +247,7 @@ function checkOverScope(
 
 function normalizeAnswer(v: unknown, type: GenType): string {
   if (type === "judge") return str(v) === "true" || v === true ? "true" : "false";
+  if (type === "multi") return normalizeMultiAnswer(Array.isArray(v) ? v.map(String) : str(v));
   return str(v).toUpperCase();
 }
 
@@ -255,7 +257,7 @@ async function callType(
   opts: GenOptions,
   headers?: Record<string, string>,
 ): Promise<unknown[]> {
-  const count = opts.batchCounts?.[type] ?? (type === "choice" ? 15 : type === "judge" ? 10 : 2);
+  const count = opts.batchCounts?.[type] ?? (type === "choice" ? 15 : type === "multi" ? 5 : type === "judge" ? 10 : 2);
   const langCn =
     opts.language === "cpp"
       ? "C++"
@@ -289,6 +291,10 @@ async function callType(
     shapePrompt = `输出格式：
 {"questions":[{"title":"≤12字小标题","stem":"${isLuogu ? "竞赛风格题干（简洁严谨）+最后给出设问" : "故事化题面+最后给出设问"}","options":["A. ...","B. ...","C. ...","D. ..."],"answer":"A 或B或C或D","analysis":"解析：说清正确思路，并逐一指出每个错误选项各自对应的初学者常见误区（如把赋值=当成比较==、循环边界多/少一次、变量未初始化等）"}]}
 要求：四选项必须齐全且格式为字母+.空格+内容；正确选项位置随机分布；每个错误选项必须对应一个真实常见误区并在解析中点名。`;
+  } else if (type === "multi") {
+    shapePrompt = `输出格式：
+{"questions":[{"title":"≤12字小标题","stem":"${isLuogu ? "竞赛风格题干+最后明确说明‘多选’" : "故事化题面+最后明确说明‘多选’"}","options":["A. ...","B. ...","C. ...","D. ..."],"answer":["A","C"],"analysis":"解析：逐项说明每个选项为什么正确或错误，并点出对应误区"}]}
+要求：四选项必须齐全且格式为字母+.空格+内容；答案必须包含 2 或 3 个不同字母，禁止单答案或四个全选；answer 输出字母数组；正确选项位置随机分布；解析必须覆盖 A-D 每一项。`;
   } else if (type === "judge") {
     shapePrompt = `输出格式：
 {"questions":[{"title":"≤10字小标题","stem":"判断陈述题","answer":true,"analysis":"解析：说明为什么对/错，点出涉及的易混概念或边界条件"}]}
@@ -330,7 +336,7 @@ async function callType(
 }
 
 function typeLabel(t: GenType): string {
-  return t === "choice" ? "单选题" : t === "judge" ? "判断题" : "编程题";
+  return t === "choice" ? "单选题" : t === "multi" ? "多选题" : t === "judge" ? "判断题" : "编程题";
 }
 
 /** 结构校验：通过返回 {ok,row?,reason?} */
@@ -339,21 +345,23 @@ function validateItem(
   raw: Record<string, unknown>,
   opts: GenOptions,
 ): { ok: boolean; row?: Record<string, unknown>; reason?: string } {
-  if (type === "choice") {
+  if (type === "choice" || type === "multi") {
     const title = str(raw.title);
     const stem = str(raw.stem);
     const options = arr(raw.options).map(str);
-    const answer = normalizeAnswer(raw.answer, "choice");
+    const answer = normalizeAnswer(raw.answer, type);
     const analysis = str(raw.analysis);
     if (!stem || options.length !== 4)
       return { ok: false, reason: "缺少题面或选项不足4个" };
-    if (!["A", "B", "C", "D"].includes(answer))
+    if (type === "choice" && !["A", "B", "C", "D"].includes(answer))
       return { ok: false, reason: `答案不在 A-D：${answer}` };
+    if (type === "multi" && !isValidMultiKey(answer, options.length))
+      return { ok: false, reason: `多选答案须为 2-3 个不重复的 A-D 选项：${answer}` };
     if (!analysis) return { ok: false, reason: "缺少解析" };
     return {
       ok: true,
       row: {
-        type: "choice",
+        type,
         language: opts.language,
         knowledge_point: opts.knowledgePoint,
         difficulty: opts.difficulty,
@@ -452,7 +460,7 @@ async function validateAndInsert(
   const title = str(raw.title) || str(raw.stem).slice(0, 12) || "(无题)";
   const log = (level: GenLog["level"], text: string) =>
     opts.onProgress?.({ level, text });
-  const typeName = type === "choice" ? "单选" : type === "judge" ? "判断" : "编程";
+  const typeName = type === "choice" ? "单选" : type === "multi" ? "多选" : type === "judge" ? "判断" : "编程";
 
   log("info", `[${typeName}] 《${title}》开始结构校验…`);
   const v = validateItem(type, raw, opts);
@@ -521,12 +529,14 @@ export async function generateQuestions(
 ): Promise<GenResult> {
   const result: GenResult = { inserted: [], failures: [] };
   const log = (level: GenLog["level"], text: string) => opts.onProgress?.({ level, text });
-  const typeName = (t: GenType) => (t === "choice" ? "单选题" : t === "judge" ? "判断题" : "编程题");
-  const types: GenType[] =
-    type === "all" ? ["choice", "judge", "program"] : [type];
+  const typeName = (t: GenType) => (t === "choice" ? "单选题" : t === "multi" ? "多选题" : t === "judge" ? "判断题" : "编程题");
+  const allTypes: GenType[] = type === "all" ? ["choice", "multi", "judge", "program"] : [type];
+  const types: GenType[] = allTypes
+    .filter((t: GenType) => !opts.batchCounts || (opts.batchCounts[t] ?? 0) > 0);
 
   for (const t of types) {
-    log("info", `═══ 开始生成${typeName(t)} ═══`);
+    const targetCount = opts.batchCounts?.[t] ?? (t === "choice" ? 15 : t === "multi" ? 10 : t === "judge" ? 10 : 2);
+    log("info", `═══ 开始生成${typeName(t)}（目标 ${targetCount} 道） ═══`);
     let items: unknown[] = [];
     const insertedIds = new Set<number>();
     const failureTitles = new Set<string>();
@@ -557,6 +567,7 @@ export async function generateQuestions(
       // 2) 逐题验证 + 入库
       let anyFail = false;
       for (const it of items) {
+        if (insertedIds.size >= targetCount) break;
         const raw = (it || {}) as Record<string, unknown>;
         const key = str(raw.stem).slice(0, 40) || str(raw.title);
         if (failureTitles.has(key)) continue; // 已重试失败过的，避免重复入库同题
@@ -584,8 +595,12 @@ export async function generateQuestions(
         }
       }
 
+      if (insertedIds.size < targetCount && !anyFail) {
+        anyFail = true;
+        log("fail", `[${typeName(t)}] 候选数量不足，已入库 ${insertedIds.size}/${targetCount}，尝试补齐`);
+      }
       if (!anyFail) {
-        log("ok", `═══ ${typeName(t)}完成：本轮 ${insertedIds.size} 道全部入库 ═══`);
+        log("ok", `═══ ${typeName(t)}完成：累计 ${insertedIds.size}/${targetCount} 道入库 ═══`);
         break; // 本轮全部通过，进入下一题型
       }
       if (attempts > 2) {

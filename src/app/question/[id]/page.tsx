@@ -10,6 +10,7 @@ import { AiTutor } from "@/components/ai-tutor";
 import { api } from "@/lib/client";
 import { FetchError } from "@/components/error-boundary";
 import { BrandLogo, BRAND_NAME } from "@/components/brand";
+import { normalizeAnswer } from "@/lib/answers";
 
 interface Q {
   id: number;
@@ -38,6 +39,8 @@ export default function AnswerPage() {
   const { student, ready } = useStudent();
   const [q, setQ] = useState<Q | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
+  const [multiChosen, setMultiChosen] = useState<string[]>([]);
+  const [correctKey, setCorrectKey] = useState("");
   const [correct, setCorrect] = useState<boolean | null>(null);
   const [celeb, setCeleb] = useState("");
   const [loadErr, setLoadErr] = useState("");
@@ -188,18 +191,23 @@ export default function AnswerPage() {
     ? "" // C++ 不预置任何模板，学生从零写
     : `# -*- coding: utf-8 -*-\n# 在这里写你的代码\n`;
 
-  async function submitChoice(answer: string) {
+  async function submitChoice(answer: string | string[]) {
     if (correct !== null) return;
+    if (Array.isArray(answer) && answer.length === 0) return;
+    const submitted = Array.isArray(answer) ? answer.slice().sort() : answer;
+    const chosenText = Array.isArray(submitted) ? submitted.join(",") : submitted;
     try {
       const d = await api<{
         correct: boolean;
         analysis?: string;
+        correctAnswer?: string;
       }>("/api/question/choice", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ studentId: sid, questionId: qid, answer }),
+        body: JSON.stringify({ studentId: sid, questionId: qid, answer: submitted }),
       });
-      setChosen(answer);
+      setChosen(chosenText);
+      setCorrectKey(d.correctAnswer || "");
       setCorrect(d.correct);
       if (d.correct) setCeleb(CELEB[Math.floor(Math.random() * CELEB.length)]);
       setJudge({
@@ -296,6 +304,8 @@ export default function AnswerPage() {
     }
   }
 
+  const correctLetters = normalizeAnswer(correctKey, q.type);
+
   return (
     <main className="min-h-screen bg-slate-50 pb-24">
       <header className="sticky top-0 z-30 bg-white/90 px-5 py-3 shadow-sm backdrop-blur">
@@ -340,7 +350,7 @@ export default function AnswerPage() {
             <Markdown source={q.stem} />
           </div>
 
-          {q.type === "choice" || q.type === "judge" ? (
+          {q.type === "choice" || q.type === "multi" || q.type === "judge" ? (
             <div>
               <div className="grid gap-2 sm:max-w-xl">
                 {q.type === "choice" &&
@@ -353,11 +363,11 @@ export default function AnswerPage() {
                         disabled={correct !== null}
                         className={`flex items-start gap-3 rounded-xl border-2 px-4 py-3 text-left transition disabled:cursor-default ${
                           correct !== null
-                            ? chosen === letter
-                              ? correct
-                                ? "border-emerald-400 bg-emerald-50"
-                                : "border-rose-400 bg-rose-50"
-                              : "border-slate-100 bg-slate-50 opacity-60"
+                            ? correctLetters.includes(letter)
+                              ? "border-emerald-400 bg-emerald-50"
+                              : chosen === letter
+                                ? "border-rose-400 bg-rose-50"
+                                : "border-slate-100 bg-slate-50 opacity-60"
                             : "border-slate-200 bg-white hover:border-indigo-400"
                         }`}
                       >
@@ -368,6 +378,26 @@ export default function AnswerPage() {
                       </button>
                     );
                   })}
+                {q.type === "multi" && <>
+                  <p className="mb-1 rounded-xl bg-cyan-50 px-3 py-2 text-sm font-semibold text-cyan-800">多选题：请选择所有正确选项，全部选对才得分。</p>
+                  {q.options.map((opt, i) => {
+                    const letter = "ABCD"[i];
+                    const selected = multiChosen.includes(letter);
+                    const isAnswer = correctLetters.includes(letter);
+                    return <button key={letter} type="button" disabled={correct !== null}
+                      onClick={() => setMultiChosen((old) => old.includes(letter) ? old.filter((v) => v !== letter) : [...old, letter].sort())}
+                      className={`flex items-start gap-3 rounded-xl border-2 px-4 py-3 text-left transition disabled:cursor-default ${correct !== null
+                        ? isAnswer ? "border-emerald-400 bg-emerald-50" : selected ? "border-rose-400 bg-rose-50" : "border-slate-100 bg-slate-50 opacity-60"
+                        : selected ? "border-indigo-400 bg-indigo-50" : "border-slate-200 bg-white hover:border-indigo-300"}`}>
+                      <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-md font-black ${selected || isAnswer ? "bg-indigo-500 text-white" : "bg-indigo-100 text-indigo-600"}`}>{letter}</span>
+                      <span className="text-slate-700">{opt}</span>
+                    </button>;
+                  })}
+                  <button type="button" onClick={() => submitChoice(multiChosen)} disabled={correct !== null || multiChosen.length === 0}
+                    className="mt-2 w-full rounded-xl bg-indigo-500 py-3 font-black text-white hover:bg-indigo-600 disabled:opacity-40">
+                    {correct !== null ? "本题已提交" : `提交多选答案${multiChosen.length ? `（已选 ${multiChosen.length} 项）` : ""}`}
+                  </button>
+                </>}
                 {q.type === "judge" &&
                   ["true", "false"].map((v) => (
                     <button
@@ -551,6 +581,7 @@ export default function AnswerPage() {
             <p className="font-bold text-slate-800">
               {judge.correct ? celeb + "解析来啦！" : "📖 解析"}
             </p>
+            {q.type !== "program" && correctKey && <p className="mt-2 font-bold text-emerald-700">正确答案：{q.type === "judge" ? (correctKey === "true" ? "正确" : "错误") : correctKey}</p>}
             <p className="mt-1 whitespace-pre-wrap text-slate-700">
               {q.type === "program"
                 ? judge.correct

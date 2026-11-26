@@ -24,6 +24,13 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: false, error: "不是编程题" });
   }
   const lang = language === "python" ? "python" : "cpp";
+  if (assignmentId) {
+    const allowed = await store.studentCanAccessAssignment(Number(studentId), Number(assignmentId));
+    const items = allowed ? await store.getAssignmentItems(Number(assignmentId)) : [];
+    if (!allowed || !items.includes(Number(questionId))) {
+      return NextResponse.json({ ok: false, error: "任务尚未发布、已结束或不包含该题" }, { status: 403 });
+    }
+  }
 
   const out = await judgeProgram({
     language: lang,

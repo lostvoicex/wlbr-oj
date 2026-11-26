@@ -1,7 +1,7 @@
 import React from "react";
 
 /** 品牌名（统一从此处改，避免散落硬编码） */
-export const BRAND_NAME = "wlbr小助手";
+export const BRAND_NAME = "瓦力贝尔成长智学平台";
 
 /** 方形机器人 logo（256×256，透明底）—— 小尺寸位置、导航、favicon 用 */
 const LOGO_ICON = "/logo_icon.png";

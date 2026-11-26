@@ -9,6 +9,7 @@ import { Markdown } from "@/components/markdown";
 import { CodeEditor } from "@/components/code-editor";
 import { AiTutor } from "@/components/ai-tutor";
 import { fmtBJShort } from "@/lib/utils";
+import { formatObjectiveAnswer } from "@/lib/answers";
 
 type PaperQ = {
   id: number;
@@ -40,6 +41,7 @@ export default function AssignmentExamPage({
 
   // 作答状态（按键题目 id 缓存）
   const [pick, setPick] = useState<Record<number, string>>({});
+  const [multiPick, setMultiPick] = useState<Record<number, string[]>>({});
   const [code, setCode] = useState<Record<number, string>>({});
   const [lang, setLang] = useState<Record<number, string>>({});
   const [stdinInput, setStdinInput] = useState<Record<number, string>>({});
@@ -113,9 +115,9 @@ export default function AssignmentExamPage({
 
   async function submitAnswer() {
     if (!st || !cur || busy) return;
-    if (cur.type === "choice" || cur.type === "judge") {
-      const answer = pick[cur.id];
-      if (!answer) return;
+    if (cur.type === "choice" || cur.type === "multi" || cur.type === "judge") {
+      const answer = cur.type === "multi" ? (multiPick[cur.id] || []).slice().sort() : pick[cur.id];
+      if (!answer || (Array.isArray(answer) && answer.length === 0)) return;
       setBusy(true);
       try {
         const d = await api<any>(`/api/question/choice`, {
@@ -324,6 +326,9 @@ export default function AssignmentExamPage({
                     单选
                   </span>
                 )}
+                {cur.type === "multi" && (
+                  <span className="rounded-full bg-cyan-100 px-2.5 py-0.5 text-xs font-bold text-cyan-700">多选</span>
+                )}
                 {cur.type === "judge" && (
                   <span className="rounded-full bg-purple-100 px-2.5 py-0.5 text-xs font-bold text-purple-600">
                     判断
@@ -387,17 +392,42 @@ export default function AssignmentExamPage({
                 </div>
               )}
 
+              {cur.type === "multi" && (
+                <div className="space-y-3">
+                  <p className="rounded-xl bg-cyan-50 px-3 py-2 text-xs font-semibold text-cyan-800">请选择所有正确选项，全部选对才得分。</p>
+                  {(cur.options || []).map((opt, i) => {
+                    const letter = String.fromCharCode(65 + i);
+                    const selected = (multiPick[cur.id] || []).includes(letter);
+                    const answerKey = String(sub[cur.id]?.correctAnswer || "").split(/[,，、\s]+/).filter(Boolean);
+                    const isAnswer = answerKey.includes(letter);
+                    const wrongSelected = selected && sub[cur.id]?.ok && !sub[cur.id]?.correct && !isAnswer;
+                    return <button key={letter} type="button" disabled={!!sub[cur.id]?.ok}
+                      onClick={() => setMultiPick((old) => {
+                        const current = old[cur.id] || [];
+                        return { ...old, [cur.id]: current.includes(letter) ? current.filter((v) => v !== letter) : [...current, letter].sort() };
+                      })}
+                      className={`flex w-full items-start gap-3 rounded-2xl border-2 px-4 py-3 text-left text-sm transition ${wrongSelected
+                        ? "border-red-400 bg-red-50" : isAnswer && sub[cur.id]?.ok ? "border-green-400 bg-green-50"
+                          : selected ? "border-indigo-500 bg-indigo-50" : "border-slate-200 hover:border-indigo-300"}`}>
+                      <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md font-black ${selected ? "bg-indigo-500 text-white" : "bg-slate-100 text-slate-600"}`}>{letter}</span>
+                      <span className="whitespace-pre-wrap break-words pt-0.5">{opt}</span>
+                    </button>;
+                  })}
+                  <p className="text-xs text-slate-400">已选 {(multiPick[cur.id] || []).length} 项，提交后本题答案锁定。</p>
+                </div>
+              )}
+
               {cur.type === "judge" && (
                 <div className="space-y-3">
-                  {["A", "B"].map((letter, i) => {
+                  {["true", "false"].map((value, i) => {
                     const txt = i === 0 ? "✅ 正确" : "❌ 错误";
-                    const sel = pick[cur.id] === letter;
+                    const sel = pick[cur.id] === value;
                     return (
                       <button
-                        key={letter}
+                        key={value}
                         disabled={!!sub[cur.id]?.ok}
                         onClick={() =>
-                          setPick((m) => ({ ...m, [cur.id]: letter }))
+                          setPick((m) => ({ ...m, [cur.id]: value }))
                         }
                         className={`w-full rounded-2xl border-2 px-4 py-3 text-left text-sm font-bold transition ${
                           sel
@@ -409,7 +439,7 @@ export default function AssignmentExamPage({
                       </button>
                     );
                   })}
-                  <p className="text-xs text-slate-400">（A=正确，B=错误）</p>
+                  <p className="text-xs text-slate-400">选择“正确”或“错误”，提交后查看解析。</p>
                 </div>
               )}
 
@@ -516,8 +546,8 @@ export default function AssignmentExamPage({
 
               <button
                 onClick={submitAnswer}
-                disabled={busy}
-                className={`mt-4 w-full rounded-2xl py-3 text-base font-black text-white shadow transition ${
+                disabled={busy || (cur.type !== "program" && !!sub[cur.id]?.ok) || (cur.type === "multi" && (multiPick[cur.id] || []).length === 0)}
+                className={`mt-4 w-full rounded-2xl py-3 text-base font-black text-white shadow transition disabled:opacity-50 ${
                   busy
                     ? "bg-slate-300"
                     : "bg-indigo-500 hover:bg-indigo-600"
@@ -549,7 +579,7 @@ export default function AssignmentExamPage({
                         </div>
                       )}
                       {sub[cur.id].correctAnswer && (
-                        <div className="mt-1 font-bold">正确答案：{sub[cur.id].correctAnswer}</div>
+                        <div className="mt-1 font-bold">正确答案：{cur.type === "judge" ? (sub[cur.id].correctAnswer === "true" ? "正确" : "错误") : formatObjectiveAnswer(cur.type, String(sub[cur.id].correctAnswer))}</div>
                       )}
                     </>
                   ) : (

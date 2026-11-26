@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getStore, canStudentSeeQuestion } from "@/lib/db";
 import { requireStudentAuth } from "@/lib/auth";
+import { checkObjectiveAnswer, normalizeMultiAnswer } from "@/lib/answers";
 
-/** 选择/判断通用判分：answer ∈ 正确集合则对。 */
+/** 单选/多选/判断统一判分；多选按选项集合严格比对。 */
 export async function POST(request: NextRequest) {
   const { studentId, questionId, answer, assignmentId } = await request.json();
   if (!studentId || !questionId || answer === undefined) {
@@ -20,20 +21,27 @@ export async function POST(request: NextRequest) {
   const store = getStore();
   const q = await store.getQuestion(Number(questionId));
   if (!q) return NextResponse.json({ ok: false, error: "题目不存在" });
-  if (q.type !== "choice" && q.type !== "judge") {
+  if (q.type !== "choice" && q.type !== "multi" && q.type !== "judge") {
     return NextResponse.json({ ok: false, error: "题型不支持" });
   }
 
-  const given = String(answer).trim().toUpperCase();
-  const expected = q.answer.toUpperCase();
-  const isCorrect = given === expected;
+  const submitted = q.type === "multi" ? normalizeMultiAnswer(answer) : String(answer).trim();
+  if (!submitted) return NextResponse.json({ ok: false, error: q.type === "multi" ? "请至少选择一个选项" : "请先作答" });
+  const isCorrect = checkObjectiveAnswer(q.type, submitted, q.answer);
+  if (assignmentId) {
+    const allowed = await store.studentCanAccessAssignment(Number(studentId), Number(assignmentId));
+    const items = allowed ? await store.getAssignmentItems(Number(assignmentId)) : [];
+    if (!allowed || !items.includes(Number(questionId))) {
+      return NextResponse.json({ ok: false, error: "任务尚未发布、已结束或不包含该题" }, { status: 403 });
+    }
+  }
 
   const result = isCorrect ? "correct" : "wrong";
   await store.addRecord({
     student_id: Number(studentId),
     question_id: Number(questionId),
     type: q.type,
-    submitted: String(answer),
+    submitted,
     result,
     is_correct: isCorrect ? 1 : 0,
   });

@@ -12,10 +12,10 @@ export type GenJobParams = {
   knowledgePoint: string;
   difficulty: number;
   language: "cpp" | "python" | "both";
-  type: "choice" | "judge" | "program" | "all";
+  type: "choice" | "multi" | "judge" | "program" | "all";
   examSys?: string;
   examLevel?: number;
-  batchCounts?: { choice?: number; judge?: number; program?: number };
+  batchCounts?: { choice?: number; multi?: number; judge?: number; program?: number };
   lessonText?: string;
   description?: string;
   style?: "story" | "luogu";

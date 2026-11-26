@@ -18,6 +18,7 @@ export const KNOWLEDGE_POINTS = [
 
 export const TYPE_LABELS: Record<string, string> = {
   choice: "单选题",
+  multi: "多选题",
   judge: "判断题",
   program: "编程题",
 };

@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import { api } from "@/lib/client";
 import { fmtBJDate } from "@/lib/utils";
 
-const TYPE_LABEL: Record<string, string> = { choice: "单选", judge: "判断", program: "编程" };
+const TYPE_LABEL: Record<string, string> = { choice: "单选", multi: "多选", judge: "判断", program: "编程" };
 
 function token() {
   try {

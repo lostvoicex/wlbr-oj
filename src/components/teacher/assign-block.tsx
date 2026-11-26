@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import { api } from "@/lib/client";
 import { fmtBJ } from "@/lib/utils";
 
-const TYPE_LABEL: Record<string, string> = { choice: "单选", judge: "判断", program: "编程" };
+const TYPE_LABEL: Record<string, string> = { choice: "单选", multi: "多选", judge: "判断", program: "编程" };
 
 function token() {
   try {
@@ -35,6 +35,7 @@ export function AssignBlock({
   const [banks, setBanks] = useState<any[]>([]);
   const [showCreate, setShowCreate] = useState(false);
   const [title, setTitle] = useState("");
+  const [publishAt, setPublishAt] = useState("");
   const [deadline, setDeadline] = useState("");
   const [sel, setSel] = useState<Record<number, boolean>>({});
   const [progressAid, setProgressAid] = useState<number>(0);
@@ -50,14 +51,13 @@ export function AssignBlock({
   const [newJobId, setNewJobId] = useState<number | null>(null);
   const [newIds, setNewIds] = useState<number[]>([]);
   const [loadingBank, setLoadingBank] = useState(false);
-  const kpList = Array.from(
-    new Set(banks.map((q) => q.knowledge_point).filter(Boolean)),
-  ) as string[];
+  const [kpOptions, setKpOptions] = useState<string[]>([]);
   const curFilter = () => ({
     type: fType,
     difficulty: fDiff,
     language: fLang,
     examRef: fExam,
+    kp: fKp,
     keyword: fKw,
   });
 
@@ -77,9 +77,14 @@ export function AssignBlock({
         p.set("difficulty", String(filter.difficulty));
       if (filter.language && filter.language !== "all") p.set("language", filter.language);
       if (filter.examRef && filter.examRef !== "all") p.set("examRef", filter.examRef);
+      if (filter.kp && filter.kp !== "all") p.set("kp", filter.kp);
       if (filter.keyword && filter.keyword.trim()) p.set("q", filter.keyword.trim());
       const d = await tapi<any>(`/api/teacher/questions?${p.toString()}`);
-      setBanks(d.questions || []);
+      const questions = d.questions || [];
+      setBanks(questions);
+      if (!filter.kp || filter.kp === "all") {
+        setKpOptions((old) => Array.from(new Set([...old, ...questions.map((q: any) => q.knowledge_point).filter(Boolean)])).sort() as string[]);
+      }
     } finally {
       setLoadingBank(false);
     }
@@ -87,6 +92,7 @@ export function AssignBlock({
   async function openCreate() {
     setShowCreate(true);
     setSel({});
+    setPublishAt("");
     setDeadline("");
     setTitle("");
     setFType("all"); setFDiff("all"); setFLang("all"); setFKp("all"); setFExam("all"); setFKw("");
@@ -123,13 +129,14 @@ export function AssignBlock({
       body: JSON.stringify({
         classId: clsId,
         title: title.trim(),
-        deadline: deadline ? new Date(deadline).toISOString() : null,
+        publishAt: publishAt || null,
+        deadline: deadline || null,
         questionIds: qids,
       }),
     });
     if (!d.ok) return alert(d.error || "布置失败");
     setShowCreate(false);
-    setMsg("任务已发布 √");
+    setMsg(publishAt ? "定时试卷已安排，学生将在发布时间后看到 √" : "整套试卷已发布 √");
     setTimeout(() => setMsg(""), 2500);
     load();
     onChanged();
@@ -144,6 +151,11 @@ export function AssignBlock({
       method: "PATCH",
       body: JSON.stringify({ ended }),
     });
+    load();
+  }
+  async function publishNow(id: number) {
+    await tapi(`/api/teacher/assignments/${id}`, { method: "PATCH", body: JSON.stringify({ publishNow: true }) });
+    setMsg("试卷已立即发布 √");
     load();
   }
   async function delTask(id: number) {
@@ -180,8 +192,10 @@ export function AssignBlock({
                 <span className="font-bold text-slate-800">{t.title}</span>
                 <span className="ml-2 text-xs text-slate-400">
                   {t.item_count} 题
+                  {t.publishAt ? ` · ${t.scheduled ? "定时" : "发布于"} ${fmtBJ(t.publish_at)}` : ""}
                   {t.deadline ? ` · 截止 ${fmtBJ(t.deadline)}` : ""}
                 </span>
+                {t.scheduled && !t.ended && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-700">待发布</span>}
                 {t.ended && (
                   <span className="ml-2 rounded bg-slate-200 px-1.5 py-0.5 text-xs text-slate-500">
                     已结束
@@ -233,6 +247,9 @@ export function AssignBlock({
               placeholder="如：9月10日课堂闯关"
               className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
             />
+            <label className="mt-3 block text-xs font-bold text-slate-500">发布时间（可留空，立即发布）</label>
+            <input type="datetime-local" value={publishAt} onChange={(e) => setPublishAt(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
+            <p className="mt-1 text-xs text-slate-400">按北京时间执行；未到时间的试卷及其中私有题不会出现在学生端。</p>
             <label className="mt-3 block text-xs font-bold text-slate-500">
               截止时间（可留空）
             </label>
@@ -309,7 +326,7 @@ export function AssignBlock({
                 className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs"
               >
                 <option value="all">全部知识点</option>
-                {kpList.map((k) => (
+                {kpOptions.map((k) => (
                   <option key={k} value={k}>{k}</option>
                 ))}
               </select>
@@ -394,7 +411,7 @@ export function AssignBlock({
                 onClick={submit}
                 className="flex-1 rounded-xl bg-indigo-500 py-2.5 font-black text-white hover:bg-indigo-600"
               >
-                发布任务
+                {publishAt ? "保存定时发布" : "发布整套试卷"}
               </button>
               <button
                 onClick={() => setShowCreate(false)}

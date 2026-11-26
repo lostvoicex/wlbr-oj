@@ -184,7 +184,9 @@ async function llmGuide(
   const typeDesc =
     q.type === "choice"
       ? `单选题，正确答案是「${q.answer}」。选项：${(q.options ?? []).join("、")}。`
-      : q.type === "judge"
+      : q.type === "multi"
+        ? `多选题，正确答案是「${q.answer}」。选项：${(q.options ?? []).join("、")}。`
+        : q.type === "judge"
         ? `判断题，正确答案是「${q.answer === "true" ? "对" : "错"}」。`
         : `编程题${q.language === "python" ? "（Python）" : q.language === "cpp" ? "(C++)" : ""}，参考答案（绝不能让学生看到完整答案，仅供你判断对错）：\n\`\`\`\n${q.reference_code}\n\`\`\``;
 

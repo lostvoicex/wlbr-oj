@@ -297,8 +297,11 @@ class Store {
         class_id INT NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
         name TEXT NOT NULL,
         password TEXT NOT NULL,
+        parent_code VARCHAR(12),
         created_at TIMESTAMPTZ DEFAULT now()
       );
+      ALTER TABLE students ADD COLUMN IF NOT EXISTS parent_code VARCHAR(12);
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_students_parent_code ON students(parent_code) WHERE parent_code IS NOT NULL;
       CREATE INDEX IF NOT EXISTS idx_students_class ON students(class_id);
       CREATE TABLE IF NOT EXISTS questions(
         id SERIAL PRIMARY KEY,
@@ -390,6 +393,7 @@ class Store {
         teacher_id INT NOT NULL REFERENCES teachers(id) ON DELETE CASCADE,
         class_id INT NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
         title TEXT NOT NULL,
+        publish_at TIMESTAMPTZ,
         deadline TIMESTAMPTZ,
         ended BOOLEAN NOT NULL DEFAULT false,
         created_at TIMESTAMPTZ DEFAULT now()
@@ -418,8 +422,9 @@ class Store {
       -- 幂等补齐列（应对历史表缺列：CREATE TABLE IF NOT EXISTS 不会为已存在表补列）
       -- assignments
       ALTER TABLE assignments ADD COLUMN IF NOT EXISTS title TEXT;
+      ALTER TABLE assignments ADD COLUMN IF NOT EXISTS publish_at TIMESTAMPTZ;
       ALTER TABLE assignments ADD COLUMN IF NOT EXISTS deadline TIMESTAMPTZ;
-      ALTER TABLE assignments ADD COLUMN IF NOT EXISTS ended INT NOT NULL DEFAULT 0;
+      ALTER TABLE assignments ADD COLUMN IF NOT EXISTS ended BOOLEAN NOT NULL DEFAULT false;
       ALTER TABLE assignments ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT now();
       -- assignment_items
       ALTER TABLE assignment_items ADD COLUMN IF NOT EXISTS seq INT NOT NULL DEFAULT 0;
@@ -522,6 +527,14 @@ class Store {
       const code = await this.genClassCode();
       await this.pool.query(`UPDATE classes SET code=$1 WHERE id=$2`, [code, num(r.id)]);
     }
+    // 家长报告码只用于只读报告，历史学生自动补齐，不影响原学生密码与登录令牌。
+    const noParentCode = await this.pool.query(
+      `SELECT id FROM students WHERE parent_code IS NULL OR parent_code=''`,
+    );
+    for (const r of noParentCode.rows) {
+      const code = await this.genParentCode();
+      await this.pool.query(`UPDATE students SET parent_code=$1 WHERE id=$2`, [code, num(r.id)]);
+    }
     // 样例题归入演示教师私有题库
     const q = await this.pool.query(`SELECT COUNT(*)::int AS c FROM questions`);
     if (!q.rows[0].c) {
@@ -585,6 +598,19 @@ class Store {
     return String(Date.now() % 1000000).padStart(6, "0");
   }
 
+  /** 生成学生专属只读报告码，不包含学生密码或登录令牌。 */
+  async genParentCode(): Promise<string> {
+    await this.ensure();
+    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    for (let i = 0; i < 50; i++) {
+      const bytes = crypto.randomBytes(10);
+      const code = Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("");
+      const r = await this.pool.query(`SELECT 1 FROM students WHERE parent_code=$1`, [code]);
+      if (!r.rows.length) return code;
+    }
+    throw new Error("报告码生成失败，请重试");
+  }
+
   async listClasses(): Promise<any[]> {
     await this.ensure();
     const r = await this.pool.query(`SELECT id, name FROM classes ORDER BY id ASC`);
@@ -598,7 +624,7 @@ class Store {
       `SELECT c.id, c.name, c.code,
               (SELECT COUNT(*)::int FROM students s WHERE s.class_id=c.id) AS student_count,
               COALESCE((
-                SELECT json_agg(json_build_object('id', s.id, 'name', s.name) ORDER BY s.id)
+                SELECT json_agg(json_build_object('id', s.id, 'name', s.name, 'parentCode', s.parent_code) ORDER BY s.id)
                 FROM students s WHERE s.class_id=c.id
               ), '[]'::json) AS students
        FROM classes c WHERE c.teacher_id=$1 ORDER BY c.id ASC`,
@@ -831,9 +857,10 @@ class Store {
     hashedPassword: string,
   ): Promise<number> {
     await this.ensure();
+    const parentCode = await this.genParentCode();
     const r = await this.pool.query(
-      `INSERT INTO students(class_id,name,password) VALUES($1,$2,$3) RETURNING id`,
-      [classId, name, hashedPassword],
+      `INSERT INTO students(class_id,name,password,parent_code) VALUES($1,$2,$3,$4) RETURNING id`,
+      [classId, name, hashedPassword, parentCode],
     );
     return num(r.rows[0].id);
   }
@@ -878,9 +905,10 @@ class Store {
         skipped.push(name);
         continue;
       }
+      const parentCode = await this.genParentCode();
       await this.pool.query(
-        `INSERT INTO students(class_id,name,password) VALUES($1,$2,$3)`,
-        [classId, name, hashPassword(String(it.password || "123456").trim() || "123456")],
+        `INSERT INTO students(class_id,name,password,parent_code) VALUES($1,$2,$3,$4)`,
+        [classId, name, hashPassword(String(it.password || "123456").trim() || "123456"), parentCode],
       );
       inserted.push(name);
     }
@@ -900,12 +928,36 @@ class Store {
     return r.rows;
   }
 
+  /** 课表排题：优先知识点精确匹配，再用上课内容补充检索，结果可预览后入库。 */
+  async scheduleCandidates(teacherId: number, kp: string, content: string, limit: number): Promise<any[]> {
+    await this.ensure();
+    const normalized = kpNormJs(kp);
+    const kpKeyword = `%${kp.trim()}%`;
+    const contentKeyword = `%${content.trim()}%`;
+    const r = await this.pool.query(
+      `SELECT id,title,type,difficulty,knowledge_point FROM questions
+       WHERE teacher_id=$1 AND status='active'
+         AND (${kpNorm("knowledge_point")}=$2 OR knowledge_point ILIKE $3
+              OR title ILIKE $3 OR stem ILIKE $3 OR title ILIKE $4 OR stem ILIKE $4)
+       ORDER BY CASE WHEN ${kpNorm("knowledge_point")}=$2 THEN 0
+                     WHEN knowledge_point ILIKE $3 OR title ILIKE $3 OR stem ILIKE $3 THEN 1
+                     ELSE 2 END,difficulty ASC,id ASC
+       LIMIT $5`,
+      [teacherId, normalized, kpKeyword, contentKeyword, limit],
+    );
+    return r.rows.map((row) => ({
+      id: num(row.id), title: str(row.title), type: str(row.type),
+      difficulty: num(row.difficulty), knowledgePoint: str(row.knowledge_point),
+    }));
+  }
+
   async createAssignment(
     teacherId: number,
     classId: number,
     title: string,
     deadline: string | null,
     questionIds: number[],
+    publishAt: string | null = null,
   ): Promise<number> {
     await this.ensure();
     if (!questionIds || questionIds.length === 0) throw new Error("至少选择一道题目");
@@ -913,8 +965,8 @@ class Store {
     try {
       await client.query("BEGIN");
       const r = await client.query(
-        `INSERT INTO assignments(teacher_id,class_id,title,deadline) VALUES($1,$2,$3,$4) RETURNING id`,
-        [teacherId, classId, title, deadline || null],
+        `INSERT INTO assignments(teacher_id,class_id,title,publish_at,deadline) VALUES($1,$2,$3,$4,$5) RETURNING id`,
+        [teacherId, classId, title, publishAt || null, deadline || null],
       );
       const aid = num(r.rows[0].id);
       for (let i = 0; i < questionIds.length; i++) {
@@ -945,7 +997,7 @@ class Store {
       conds.push(`a.class_id=$${params.length}`);
     }
     const r = await this.pool.query(
-      `SELECT a.id,a.class_id,a.title,a.deadline,a.ended,a.created_at,c.name AS class_name,
+      `SELECT a.id,a.class_id,a.title,a.publish_at,a.deadline,a.ended,a.created_at,c.name AS class_name,
           (SELECT COUNT(*)::int FROM assignment_items ai WHERE ai.assignment_id=a.id) AS item_count
        FROM assignments a JOIN classes c ON c.id=a.class_id
        WHERE ${conds.join(" AND ")} ORDER BY a.created_at DESC`,
@@ -956,6 +1008,9 @@ class Store {
       class_id: num(row.class_id),
       className: str(row.class_name),
       title: str(row.title),
+      publish_at: row.publish_at ? fmtDate(row.publish_at) : null,
+      publishAt: row.publish_at ? new Date(row.publish_at).toISOString() : null,
+      scheduled: !!row.publish_at && new Date(row.publish_at).getTime() > Date.now(),
       deadline: row.deadline ? fmtDate(row.deadline) : null,
       ended: !!row.ended,
       created_at: fmtDate(row.created_at),
@@ -983,6 +1038,7 @@ class Store {
       teacher_id: num(a.teacher_id),
       class_id: num(a.class_id),
       title: str(a.title),
+      publish_at: a.publish_at ? fmtDate(a.publish_at) : null,
       deadline: a.deadline ? fmtDate(a.deadline) : null,
       ended: !!a.ended,
       created_at: fmtDate(a.created_at),
@@ -1073,8 +1129,9 @@ class Store {
     if (!st) return [];
     const cls = await this.getClass(st.class_id);
     const r = await this.pool.query(
-      `SELECT a.id,a.title,a.deadline,a.ended,a.class_id FROM assignments a
-       WHERE a.class_id=$1 AND a.ended=false ORDER BY a.created_at DESC`,
+      `SELECT a.id,a.title,a.publish_at,a.deadline,a.ended,a.class_id FROM assignments a
+       WHERE a.class_id=$1 AND a.ended=false AND (a.publish_at IS NULL OR a.publish_at <= now())
+       ORDER BY a.created_at DESC`,
       [st.class_id],
     );
     const out: any[] = [];
@@ -1088,6 +1145,7 @@ class Store {
         class_id: num(row.class_id),
         className: cls ? str(cls.name) : "",
         title: str(row.title),
+        publish_at: row.publish_at ? fmtDate(row.publish_at) : null,
         deadline: row.deadline ? fmtDate(row.deadline) : null,
         ended: !!row.ended,
         item_count: qids.length,
@@ -1105,7 +1163,8 @@ class Store {
     const st = await this.getStudent(studentId);
     if (!st) return false;
     const r = await this.pool.query(
-      `SELECT 1 FROM assignments WHERE id=$1 AND class_id=$2 AND ended=false`,
+      `SELECT 1 FROM assignments WHERE id=$1 AND class_id=$2 AND ended=false
+       AND (publish_at IS NULL OR publish_at <= now())`,
       [assignmentId, st.class_id],
     );
     return !!r.rows.length;
@@ -1168,7 +1227,7 @@ class Store {
   async archiveAssignmentsByTeacher(teacherId: number): Promise<any[]> {
     await this.ensure();
     const r = await this.pool.query(
-      `SELECT a.id,a.class_id,a.title,a.deadline,a.ended,a.created_at,c.name AS class_name,
+      `SELECT a.id,a.class_id,a.title,a.publish_at,a.deadline,a.ended,a.created_at,c.name AS class_name,
           (SELECT COUNT(*)::int FROM assignment_items ai WHERE ai.assignment_id=a.id) AS item_count
        FROM assignments a JOIN classes c ON c.id=a.class_id
        WHERE a.teacher_id=$1 ORDER BY a.created_at DESC`,
@@ -1389,6 +1448,7 @@ class Store {
          JOIN assignments a ON a.id=ai.assignment_id
          JOIN students s ON s.class_id=a.class_id
         WHERE s.id=$1 AND ai.question_id=$2
+          AND (a.publish_at IS NULL OR a.publish_at <= now())
         LIMIT 1`,
       [studentId, questionId],
     );
@@ -1432,7 +1492,7 @@ class Store {
          SELECT ai.question_id FROM assignment_items ai
          JOIN assignments a ON a.id=ai.assignment_id
          JOIN students s ON s.class_id=a.class_id
-         WHERE s.id=$1
+         WHERE s.id=$1 AND (a.publish_at IS NULL OR a.publish_at <= now())
        ))`,
     );
     if (filter.type && filter.type !== "all") {
@@ -1626,6 +1686,7 @@ class Store {
       language?: string;
       examRef?: string;
       keyword?: string;
+      knowledgePoint?: string;
       jobId?: number | string;
       onlyNew?: boolean;
     } = {},
@@ -1659,9 +1720,13 @@ class Store {
     } else if (filter.examRef === "none") {
       conds.push(`(exam_ref IS NULL OR exam_ref='')`);
     }
+    if (filter.knowledgePoint && filter.knowledgePoint !== "all") {
+      params.push(kpNormJs(filter.knowledgePoint));
+      conds.push(`${kpNorm("knowledge_point")}=$${P()}`);
+    }
     if (filter.keyword && filter.keyword.trim()) {
       params.push(`%${filter.keyword.trim()}%`);
-      conds.push(`title ILIKE $${P()}`);
+      conds.push(`(title ILIKE $${P()} OR stem ILIKE $${P()} OR knowledge_point ILIKE $${P()})`);
     }
     if (filter.jobId && filter.jobId !== "all") {
       params.push(Number(filter.jobId));
@@ -1704,6 +1769,77 @@ class Store {
         correct_count=correct_count+$1 WHERE id=$2`,
       [isCorrect ? 1 : 0, id],
     );
+  }
+
+  /** 家长只读报告：凭独立报告码查询，不返回学生密码、答案或登录令牌。 */
+  async parentReport(code: string): Promise<any | null> {
+    await this.ensure();
+    const sr = await this.pool.query(
+      `SELECT s.id,s.name,s.parent_code,c.name AS class_name
+       FROM students s JOIN classes c ON c.id=s.class_id
+       WHERE s.parent_code=$1 LIMIT 1`,
+      [code.trim().toUpperCase()],
+    );
+    const student = sr.rows[0];
+    if (!student) return null;
+    const sid = num(student.id);
+    const summary = await this.studentStats(sid);
+    const weekly = await this.pool.query(
+      `SELECT COALESCE(date_trunc('day', r.created_at), '1970-01-01')::date AS day,
+              COUNT(*)::int AS total,
+              SUM(CASE WHEN r.is_correct=1 THEN 1 ELSE 0 END)::int AS correct
+       FROM submissions r
+       WHERE r.student_id=$1 AND r.created_at >= NOW() - INTERVAL '14 days'
+       GROUP BY 1 ORDER BY day ASC`,
+      [sid],
+    );
+    const weeklyRows = weekly.rows;
+    const kr = await this.pool.query(
+      `SELECT COALESCE(NULLIF(q.knowledge_point,''),'未分类') AS name,
+              COUNT(*)::int AS total,
+              SUM(CASE WHEN r.is_correct=1 THEN 1 ELSE 0 END)::int AS correct
+       FROM submissions r JOIN questions q ON q.id=r.question_id
+       WHERE r.student_id=$1 GROUP BY COALESCE(NULLIF(q.knowledge_point,''),'未分类')
+       ORDER BY total DESC,name ASC LIMIT 12`,
+      [sid],
+    );
+    const rr = await this.pool.query(
+      `SELECT r.id,r.type,r.result,r.is_correct,r.created_at,q.title,q.difficulty,q.knowledge_point
+       FROM submissions r LEFT JOIN questions q ON q.id=r.question_id
+       WHERE r.student_id=$1 ORDER BY r.id DESC LIMIT 10`,
+      [sid],
+    );
+    const ar = await this.pool.query(
+      `SELECT a.id,a.title,a.publish_at,a.deadline,a.ended,
+              (SELECT COUNT(*)::int FROM assignment_items ai WHERE ai.assignment_id=a.id) AS total,
+              (SELECT COUNT(*)::int FROM assignment_progress ap
+               WHERE ap.assignment_id=a.id AND ap.student_id=$1 AND ap.is_correct=1) AS done
+       FROM assignments a JOIN students s ON s.class_id=a.class_id
+       WHERE s.id=$1 AND (a.publish_at IS NULL OR a.publish_at<=now())
+       ORDER BY a.created_at DESC LIMIT 10`,
+      [sid],
+    );
+    return {
+      student: { name: str(student.name), className: str(student.class_name) },
+      summary,
+      weekly: weeklyRows,
+      knowledge: kr.rows.map((row) => ({
+        name: str(row.name), total: num(row.total), correct: num(row.correct),
+        accuracy: num(row.total) ? Math.round((num(row.correct) / num(row.total)) * 100) : 0,
+      })),
+      records: rr.rows.map((row) => ({
+        id: num(row.id), type: str(row.type), result: str(row.result),
+        correct: num(row.is_correct) === 1, title: str(row.title) || "题目",
+        difficulty: num(row.difficulty), knowledgePoint: str(row.knowledge_point) || "未分类",
+        createdAt: new Date(row.created_at).toISOString(),
+      })),
+      assignments: ar.rows.map((row) => ({
+        id: num(row.id), title: str(row.title), publishAt: row.publish_at ? new Date(row.publish_at).toISOString() : null,
+        deadline: row.deadline ? new Date(row.deadline).toISOString() : null, ended: !!row.ended,
+        total: num(row.total), done: num(row.done),
+      })),
+      generatedAt: new Date().toISOString(),
+    };
   }
 
   /* ---------- 提交记录 / 数据统计 ---------- */
@@ -2370,6 +2506,17 @@ function getSampleQuestions(): Array<Partial<InsertQuestionInput> & {
       answer: "A",
       analysis:
         "把 3 和 2 加起来得到 5。B 是只数了原来的 3 颗、忘了加 2；C 是把加法当成了乘法（3×2=6）；D 是混淆了加和减。",
+    },
+    {
+      type: "multi",
+      language: "both",
+      knowledge_point: "输入输出与运算",
+      difficulty: 1,
+      title: "运算符号多选",
+      stem: "**多选**：在 Python 中，哪些符号可以直接表示算术运算？",
+      options: ["A. + 加法", "B. - 减法", "C. * 乘法", "D. = 赋值"],
+      answer: "A,B,C",
+      analysis: "A、B、C 分别表示加、减、乘；D 的单个等号表示赋值，不是算术运算。",
     },
     {
       type: "judge",

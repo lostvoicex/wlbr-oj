@@ -534,7 +534,7 @@ function TeacherRowCard({
                       title={`${q.knowledge_point || ""} · ${q.language}`}
                     >
                       {q.title} ·{" "}
-                      {q.type === "choice" ? "单选" : q.type === "judge" ? "判断" : "编程"}
+                      {q.type === "choice" ? "单选" : q.type === "multi" ? "多选" : q.type === "judge" ? "判断" : "编程"}
                     </span>
                   ))}
                   {!detail.questions?.length && (
@@ -606,7 +606,7 @@ function QuestionRows({
   open: boolean;
   onToggle: () => void;
 }) {
-  const typeText = q.type === "choice" ? "单选" : q.type === "judge" ? "判断" : "编程";
+  const typeText = q.type === "choice" ? "单选" : q.type === "multi" ? "多选" : q.type === "judge" ? "判断" : "编程";
   const diffDots = "★".repeat(Math.max(0, Math.min(5, q.difficulty)));
   return (
     <>

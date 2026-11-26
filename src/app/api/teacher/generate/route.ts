@@ -24,10 +24,10 @@ export async function POST(req: NextRequest) {
     knowledgePoint?: string;
     difficulty?: number;
     language?: "cpp" | "python" | "both";
-    type?: "choice" | "judge" | "program" | "all";
+    type?: "choice" | "multi" | "judge" | "program" | "all";
     examSys?: string;
     examLevel?: number;
-    batchCounts?: { choice?: number; judge?: number; program?: number };
+    batchCounts?: Partial<Record<"choice" | "multi" | "judge" | "program", number>>;
     lessonText?: string;
     description?: string;
     style?: "story" | "luogu";
@@ -44,11 +44,30 @@ export async function POST(req: NextRequest) {
   const kp = (body.knowledgePoint || "").trim() || (lessonText ? "当堂练习" : "");
   const difficulty = Math.min(5, Math.max(1, Number(body.difficulty) || 1));
   const language = (body.language as "cpp" | "python" | "both") || "cpp";
-  const type = (body.type as "choice" | "judge" | "program" | "all") || "all";
+  const requestedType = body.type || "all";
+  if (!["choice", "multi", "judge", "program", "all"].includes(requestedType)) {
+    return NextResponse.json({ ok: false, error: "不支持的题型" }, { status: 400 });
+  }
+  const type = requestedType as "choice" | "multi" | "judge" | "program" | "all";
   const style = (body.style === "luogu" ? "luogu" : "story") as "story" | "luogu";
   const examSys = (body.examSys || "none") as string;
   const examLevel = Number(body.examLevel) || undefined;
-  const batchCounts = body.batchCounts && typeof body.batchCounts === "object" ? body.batchCounts : undefined;
+  const defaults = { choice: 15, multi: 10, judge: 10, program: 2 };
+  const batchCounts = { choice: 0, multi: 0, judge: 0, program: 0 };
+  const selectedTypes = type === "all" ? (Object.keys(defaults) as Array<keyof typeof defaults>) : [type];
+  for (const key of selectedTypes) {
+    const raw = body.batchCounts?.[key];
+    const value = raw === undefined ? defaults[key] : Number(raw);
+    const max = key === "program" ? 10 : 20;
+    if (!Number.isInteger(value) || value < 0 || value > max || (type !== "all" && value < 1)) {
+      return NextResponse.json({ ok: false, error: `${key} 题量须为 ${type === "all" ? 0 : 1}-${max} 的整数` }, { status: 400 });
+    }
+    batchCounts[key] = value;
+  }
+  const totalRequested = Object.values(batchCounts).reduce((sum, count) => sum + count, 0);
+  if (totalRequested < 1 || totalRequested > 40) {
+    return NextResponse.json({ ok: false, error: "本次总题量须为 1-40 道" }, { status: 400 });
+  }
   if (!kp) {
     return NextResponse.json({ ok: false, error: "知识点不能为空（或上传教案/课件）" }, { status: 400 });
   }

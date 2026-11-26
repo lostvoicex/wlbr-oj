@@ -34,6 +34,7 @@ interface RecordItem {
 
 const TYPE_LABEL: Record<string, string> = {
   choice: "单选",
+  multi: "多选",
   judge: "判断",
   program: "编程",
 };
@@ -294,6 +295,7 @@ export default function StudentDashboard() {
                 {[
                   ["all", "全部"],
                   ["choice", "单选"],
+                  ["multi", "多选"],
                   ["judge", "判断"],
                   ["program", "编程"],
                 ].map(([v, l]) => (
@@ -386,7 +388,9 @@ export default function StudentDashboard() {
                       className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
                         q.type === "choice"
                           ? "bg-sky-100 text-sky-600"
-                          : q.type === "judge"
+                          : q.type === "multi"
+                            ? "bg-cyan-100 text-cyan-700"
+                            : q.type === "judge"
                             ? "bg-emerald-100 text-emerald-600"
                             : "bg-violet-100 text-violet-600"
                       }`}

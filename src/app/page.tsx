@@ -100,7 +100,6 @@ export default function LoginPage() {
   return (
     <main className="page-bg flex min-h-screen flex-col items-center justify-center px-4 py-10">
       <div className="mb-8 text-center">
-        {/* Logo 位（占位）：明天替换为真实 logo 图片 */}
         <div className="mb-3 flex justify-center">
           <BrandLogoFull height={72} />
         </div>
@@ -214,7 +213,14 @@ export default function LoginPage() {
           </>
         )}
 
-        <div className="mt-5 flex items-center justify-center gap-4 border-t border-slate-100 pt-4">
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-4 border-t border-slate-100 pt-4">
+          <button
+            onClick={() => router.push("/parent")}
+            className="text-sm font-bold text-sky-500 hover:text-sky-600"
+          >
+            家长查看学习报告
+          </button>
+          <span className="text-slate-300">·</span>
           <button
             onClick={() => router.push("/teacher/login")}
             className="text-sm text-slate-400 hover:text-slate-600"

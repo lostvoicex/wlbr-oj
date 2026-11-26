@@ -26,7 +26,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       difficulty: q.difficulty,
       title: q.title,
       stem: q.stem,
-      options: q.type === "choice" ? q.options : [],
+      options: q.type === "choice" || q.type === "multi" ? q.options : [],
       answer: q.type !== "program" ? q.answer : "",
       analysis: q.analysis || "",
       exam_ref: q.exam_ref || "",

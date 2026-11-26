@@ -4,11 +4,10 @@ import { ErrorBoundary } from '@/components/error-boundary';
 
 export const metadata: Metadata = {
   title: {
-    default: 'wlbr小助手 | 少儿在线刷题',
-    template: '%s | wlbr小助手',
+    default: '瓦力贝尔成长智学平台',
+    template: '%s | 瓦力贝尔成长智学平台',
   },
-  description:
-    '面向 9~12 岁少儿的编程在线刷题平台，支持 C++ 与 Python，趣味题目 + AI 助教陪学。',
+  description: '瓦力贝尔成长智学平台：少儿编程练习、智能组卷与成长报告',
 };
 
 // 三端（手机 / 平板 / 桌面）自适应：保证移动端按设备宽度正确缩放
