@@ -6,6 +6,7 @@ import { BrandLogo, BRAND_NAME } from "@/components/brand";
 import { api } from "@/lib/client";
 import { fmtBJ, fmtBJDate } from "@/lib/utils";
 import { ChangePasswordButton } from "@/components/change-password";
+import { ChangeUsernameButton } from "@/components/change-username";
 
 /* ============================= 类型 ============================= */
 type Teacher = {
@@ -108,6 +109,14 @@ export default function AdminPage() {
             <TabBtn active={tab === "archive"} onClick={() => setTab("archive")}>
               教学记录
             </TabBtn>
+            <ChangeUsernameButton
+              endpoint="/api/admin/username"
+              tokenHeader="x-admin-token"
+              tokenCacheKey="oj_admin"
+              label="修改用户名"
+              accent="#3b82f6"
+              className="ml-3 font-medium text-gray-500 hover:text-gray-700"
+            />
             <ChangePasswordButton
               endpoint="/api/admin/password"
               tokenHeader="x-admin-token"

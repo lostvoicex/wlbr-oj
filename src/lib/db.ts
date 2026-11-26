@@ -739,9 +739,19 @@ class Store {
     await this.pool.query(`UPDATE teachers SET password_hash=$2 WHERE id=$1`, [id, passwordHash]);
   }
 
+  async setTeacherUsername(id: number, username: string): Promise<void> {
+    await this.ensure();
+    await this.pool.query(`UPDATE teachers SET username=$2 WHERE id=$1`, [id, username]);
+  }
+
   async setAdminPassword(id: number, passwordHash: string): Promise<void> {
     await this.ensure();
     await this.pool.query(`UPDATE admins SET password_hash=$2 WHERE id=$1`, [id, passwordHash]);
+  }
+
+  async setAdminUsername(id: number, username: string): Promise<void> {
+    await this.ensure();
+    await this.pool.query(`UPDATE admins SET username=$2 WHERE id=$1`, [id, username]);
   }
 
   async deleteTeacher(id: number): Promise<void> {

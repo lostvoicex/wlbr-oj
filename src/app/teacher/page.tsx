@@ -9,6 +9,7 @@ import { BrandLogo, BRAND_NAME } from "@/components/brand";
 import { AssignBlock } from "@/components/teacher/assign-block";
 import { ArchiveTab } from "@/components/teacher/archive-tab";
 import { ChangePasswordButton } from "@/components/change-password";
+import { ChangeUsernameButton } from "@/components/change-username";
 import LearningAnalytics from "@/components/learning-analytics";
 
 const TYPE_LABEL: Record<string, string> = {
@@ -100,6 +101,12 @@ export default function TeacherAdmin() {
             <h1 className="truncate font-black">{BRAND_NAME} · 教师工作台</h1>
           </div>
           <div className="flex shrink-0 items-center gap-2">
+            <ChangeUsernameButton
+              endpoint="/api/teacher/username"
+              tokenHeader="x-teacher-token"
+              tokenCacheKey="oj_teacher"
+              accent="#ff7a45"
+            />
             <ChangePasswordButton
               endpoint="/api/teacher/password"
               tokenHeader="x-teacher-token"
