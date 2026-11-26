@@ -409,8 +409,12 @@ export default function AssignmentExamPage({
                       className={`flex w-full items-start gap-3 rounded-2xl border-2 px-4 py-3 text-left text-sm transition ${wrongSelected
                         ? "border-red-400 bg-red-50" : isAnswer && sub[cur.id]?.ok ? "border-green-400 bg-green-50"
                           : selected ? "border-indigo-500 bg-indigo-50" : "border-slate-200 hover:border-indigo-300"}`}>
-                      <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md font-black ${selected ? "bg-indigo-500 text-white" : "bg-slate-100 text-slate-600"}`}>{letter}</span>
-                      <span className="whitespace-pre-wrap break-words pt-0.5">{opt}</span>
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center">
+                        <span className={`flex h-6 w-6 items-center justify-center rounded-md border-2 transition ${selected || (sub[cur.id]?.ok && isAnswer) ? "border-indigo-500 bg-indigo-500 text-white" : wrongSelected ? "border-red-400 bg-red-400 text-white" : "border-slate-300 bg-white"}`}>
+                          {(selected || (sub[cur.id]?.ok && isAnswer) || wrongSelected) && <svg viewBox="0 0 20 20" className="h-4 w-4 fill-current"><path d="M16.7 5.3a1 1 0 0 1 0 1.4l-7 7a1 1 0 0 1-1.4 0l-3.5-3.5a1 1 0 1 1 1.4-1.4l2.8 2.8 6.3-6.3a1 1 0 0 1 1.4 0z"/></svg>}
+                        </span>
+                      </span>
+                      <span className="whitespace-pre-wrap break-words pt-0.5"><span className="mr-1.5 font-bold text-slate-500">{letter}.</span>{opt}</span>
                     </button>;
                   })}
                   <p className="text-xs text-slate-400">已选 {(multiPick[cur.id] || []).length} 项，提交后本题答案锁定。</p>

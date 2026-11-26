@@ -158,6 +158,7 @@ export default function TeacherAdmin() {
         {tab === "class" && <ClassesTab />}
         {tab === "gen" && <GenTab />}
         {tab === "bank" && <BankTab />}
+        {tab === "schedule" && <ScheduleImport onImported={() => setTab("archive")} />}
         {tab === "archive" && <ArchiveTab />}
         {tab === "data" && <DataTab />}
       </div>

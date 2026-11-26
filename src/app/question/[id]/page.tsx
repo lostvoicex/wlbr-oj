@@ -379,7 +379,7 @@ export default function AnswerPage() {
                     );
                   })}
                 {q.type === "multi" && <>
-                  <p className="mb-1 rounded-xl bg-cyan-50 px-3 py-2 text-sm font-semibold text-cyan-800">多选题：请选择所有正确选项，全部选对才得分。</p>
+                  <p className="mb-1 rounded-xl bg-cyan-50 px-3 py-2 text-sm font-semibold text-cyan-800">多选题：请勾选所有正确选项，全部选对才得分。</p>
                   {q.options.map((opt, i) => {
                     const letter = "ABCD"[i];
                     const selected = multiChosen.includes(letter);
@@ -389,8 +389,12 @@ export default function AnswerPage() {
                       className={`flex items-start gap-3 rounded-xl border-2 px-4 py-3 text-left transition disabled:cursor-default ${correct !== null
                         ? isAnswer ? "border-emerald-400 bg-emerald-50" : selected ? "border-rose-400 bg-rose-50" : "border-slate-100 bg-slate-50 opacity-60"
                         : selected ? "border-indigo-400 bg-indigo-50" : "border-slate-200 bg-white hover:border-indigo-300"}`}>
-                      <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-md font-black ${selected || isAnswer ? "bg-indigo-500 text-white" : "bg-indigo-100 text-indigo-600"}`}>{letter}</span>
-                      <span className="text-slate-700">{opt}</span>
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center">
+                        <span className={`flex h-6 w-6 items-center justify-center rounded-md border-2 transition ${selected || (correct !== null && isAnswer) ? "border-indigo-500 bg-indigo-500 text-white" : selected ? "border-rose-400 bg-rose-400 text-white" : "border-slate-300 bg-white"}`}>
+                          {(selected || (correct !== null && isAnswer)) && <svg viewBox="0 0 20 20" className="h-4 w-4 fill-current"><path d="M16.7 5.3a1 1 0 0 1 0 1.4l-7 7a1 1 0 0 1-1.4 0l-3.5-3.5a1 1 0 1 1 1.4-1.4l2.8 2.8 6.3-6.3a1 1 0 0 1 1.4 0z"/></svg>}
+                        </span>
+                      </span>
+                      <span className="text-slate-700"><span className="mr-1.5 font-bold text-slate-500">{letter}.</span>{opt}</span>
                     </button>;
                   })}
                   <button type="button" onClick={() => submitChoice(multiChosen)} disabled={correct !== null || multiChosen.length === 0}

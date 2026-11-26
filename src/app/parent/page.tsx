@@ -12,6 +12,184 @@ const TYPE_LABEL: Record<string, string> = {
   judge: "判断",
   program: "编程",
 };
+const TYPE_COLOR: Record<string, string> = {
+  choice: "#3b82f6",
+  multi: "#06b6d4",
+  judge: "#8b5cf6",
+  program: "#16a34a",
+};
+const DIFF_COLOR: Record<number, string> = {
+  1: "#22c55e",
+  2: "#84cc16",
+  3: "#eab308",
+  4: "#f97316",
+  5: "#ef4444",
+};
+const DIFF_LABEL: Record<number, string> = {
+  1: "入门",
+  2: "简单",
+  3: "中等",
+  4: "较难",
+  5: "挑战",
+};
+
+/* ============ SVG 图表组件 ============ */
+
+/** 环形图（甜甜圈） */
+function DonutChart({
+  data,
+  size = 180,
+}: {
+  data: { label: string; value: number; color: string }[];
+  size?: number;
+}) {
+  const total = data.reduce((s, d) => s + d.value, 0);
+  const stroke = 28;
+  const r = (size - stroke) / 2;
+  const cx = size / 2;
+  const cy = size / 2;
+  const circ = 2 * Math.PI * r;
+
+  let offset = 0;
+  const segments = data
+    .filter((d) => d.value > 0)
+    .map((d) => {
+      const frac = d.value / total;
+      const seg = {
+        ...d,
+        dash: frac * circ,
+        offset: offset * circ,
+      };
+      offset += frac;
+      return seg;
+    });
+
+  return (
+    <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-center sm:gap-6">
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="shrink-0">
+        {total === 0 ? (
+          <circle cx={cx} cy={cy} r={r} fill="none" stroke="#e2e8f0" strokeWidth={stroke} />
+        ) : (
+          segments.map((seg, i) => (
+            <circle
+              key={i}
+              cx={cx}
+              cy={cy}
+              r={r}
+              fill="none"
+              stroke={seg.color}
+              strokeWidth={stroke}
+              strokeDasharray={`${seg.dash} ${circ - seg.dash}`}
+              strokeDashoffset={-seg.offset}
+              transform={`rotate(-90 ${cx} ${cy})`}
+              strokeLinecap="butt"
+            />
+          ))
+        )}
+        {total > 0 && (
+          <text x={cx} y={cy - 6} textAnchor="middle" className="fill-slate-800 text-2xl font-black">
+            {total}
+          </text>
+        )}
+        {total > 0 && (
+          <text x={cx} y={cy + 14} textAnchor="middle" className="fill-slate-400 text-xs">
+            总题数
+          </text>
+        )}
+      </svg>
+      <div className="flex flex-wrap gap-x-4 gap-y-2">
+        {data.map((d) => (
+          <div key={d.label} className="flex items-center gap-1.5 text-sm">
+            <span className="h-3 w-3 rounded-full" style={{ background: d.color }} />
+            <span className="text-slate-600">{d.label}</span>
+            <span className="font-bold text-slate-800">{d.value}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** 分组柱状图（每日正确/错误） */
+function TrendBarChart({ weekly }: { weekly: any[] }) {
+  if (!weekly?.length) return null;
+  const maxVal = Math.max(...weekly.map((d) => d.total || 0), 1);
+  const barW = 18;
+  const gap = 6;
+  const chartH = 140;
+  const chartW = weekly.length * (barW + gap);
+  const labelY = chartH + 16;
+
+  return (
+    <svg width={chartW + 20} height={chartH + 36} viewBox={`-10 -4 ${chartW + 20} ${chartH + 40}`} className="w-full overflow-visible">
+      {/* Y 轴参考线 */}
+      {[0, 0.5, 1].map((t) => (
+        <line key={t} x1={0} x2={chartW} y1={chartH * (1 - t)} y2={chartH * (1 - t)} stroke="#f1f5f9" strokeWidth={1} />
+      ))}
+      {weekly.map((d, i) => {
+        const x = i * (barW + gap);
+        const totalH = ((d.total || 0) / maxVal) * chartH;
+        const correctH = ((d.correct || 0) / maxVal) * chartH;
+        const wrongH = totalH - correctH;
+        const dayLabel = new Date(d.day).toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" });
+        const showLabel = i % Math.max(1, Math.ceil(weekly.length / 7)) === 0 || i === weekly.length - 1;
+        return (
+          <g key={i}>
+            {wrongH > 0 && (
+              <rect x={x} y={chartH - totalH} width={barW} height={wrongH} rx={3} fill="#fca5a5" />
+            )}
+            {correctH > 0 && (
+              <rect x={x} y={chartH - correctH} width={barW} height={correctH} rx={3} fill="#34d399" />
+            )}
+            {d.total === 0 && (
+              <rect x={x} y={chartH - 2} width={barW} height={2} rx={1} fill="#e2e8f0" />
+            )}
+            {showLabel && (
+              <text x={x + barW / 2} y={labelY} textAnchor="middle" className="fill-slate-400 text-[10px]">
+                {dayLabel}
+              </text>
+            )}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+/** 横向柱状图（难度分布） */
+function DifficultyBars({ data }: { data: any[] }) {
+  if (!data?.length) return <p className="py-6 text-center text-sm text-slate-400">完成练习后会展示难度分布。</p>;
+  const maxVal = Math.max(...data.map((d) => d.total || 0), 1);
+  return (
+    <div className="space-y-3">
+      {data.map((d) => {
+        const pct = ((d.total || 0) / maxVal) * 100;
+        const correctPct = d.total > 0 ? ((d.correct || 0) / d.total) * 100 : 0;
+        const diff = d.difficulty as number;
+        return (
+          <div key={diff} className="flex items-center gap-3">
+            <span className="w-12 shrink-0 text-sm font-bold" style={{ color: DIFF_COLOR[diff] || "#64748b" }}>
+              {DIFF_LABEL[diff] || `L${diff}`}
+            </span>
+            <div className="relative h-7 flex-1 overflow-hidden rounded-lg bg-slate-100">
+              <div
+                className="h-full rounded-lg transition-all"
+                style={{ width: `${Math.max(2, pct)}%`, background: DIFF_COLOR[diff] || "#94a3b8", opacity: 0.85 }}
+              />
+              <div
+                className="absolute top-0 left-0 h-full rounded-lg"
+                style={{ width: `${(pct * correctPct) / 100}%`, background: DIFF_COLOR[diff] || "#94a3b8" }}
+              />
+            </div>
+            <span className="w-20 shrink-0 text-right text-xs text-slate-500">
+              {d.correct || 0}/{d.total || 0} 正确
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 
 export default function ParentReportPage() {
   const [code, setCode] = useState("");
@@ -78,6 +256,15 @@ export default function ParentReportPage() {
   }
 
   const summary = report.summary || {};
+  const byType = (summary.byType || []).map((t: any) => ({
+    label: TYPE_LABEL[t.type] || t.type,
+    value: t.total || 0,
+    color: TYPE_COLOR[t.type] || "#94a3b8",
+  }));
+  const byDifficulty = summary.byDifficulty || [];
+  const weekly = report.weekly || [];
+  const accuracy = summary.total ? Math.round((summary.correct / summary.total) * 100) : 0;
+
   return (
     <main className="min-h-screen bg-[#faf7f2] px-4 py-5 text-slate-800">
       <div className="mx-auto max-w-4xl space-y-5">
@@ -90,11 +277,12 @@ export default function ParentReportPage() {
           <button onClick={() => setReport(null)} className="min-h-11 rounded-full border border-slate-200 px-4 text-sm font-bold text-slate-500">切换报告码</button>
         </header>
 
+        {/* 概览数字卡片 */}
         <section className="grid grid-cols-2 gap-3 md:grid-cols-4">
           {[
             ["累计作答", `${summary.total || 0} 次`, "text-indigo-500"],
             ["答对", `${summary.correct || 0} 次`, "text-emerald-600"],
-            ["累计正确率", `${summary.total ? Math.round((summary.correct / summary.total) * 100) : 0}%`, "text-[#ff7a45]"],
+            ["累计正确率", `${accuracy}%`, "text-[#ff7a45]"],
             ["已掌握题", `${summary.done || 0} 道`, "text-sky-600"],
           ].map(([label, value, color]) => (
             <div key={label} className="rounded-2xl bg-white p-4 text-center shadow-sm">
@@ -104,6 +292,42 @@ export default function ParentReportPage() {
           ))}
         </section>
 
+        {/* 每日练习趋势柱状图 */}
+        <section className="rounded-3xl bg-white p-5 shadow-sm">
+          <h2 className="text-lg font-black">每日练习趋势</h2>
+          <p className="mt-1 text-xs text-slate-400">绿色 = 答对，浅红 = 待巩固。柱子越高说明当天练习越积极。</p>
+          <div className="mt-4 overflow-x-auto">
+            {weekly.length > 0 ? (
+              <TrendBarChart weekly={weekly} />
+            ) : (
+              <p className="py-8 text-center text-sm text-slate-400">完成练习后，这里会展示每日练习趋势。</p>
+            )}
+          </div>
+        </section>
+
+        {/* 题型分布 + 难度分布 */}
+        <section className="grid gap-5 md:grid-cols-2">
+          <div className="rounded-3xl bg-white p-5 shadow-sm">
+            <h2 className="text-lg font-black">题型分布</h2>
+            <p className="mt-1 text-xs text-slate-400">孩子在不同题型上的练习分布。</p>
+            <div className="mt-4">
+              {byType.length > 0 && byType.some((t: any) => t.value > 0) ? (
+                <DonutChart data={byType} />
+              ) : (
+                <p className="py-8 text-center text-sm text-slate-400">完成练习后展示题型分布。</p>
+              )}
+            </div>
+          </div>
+          <div className="rounded-3xl bg-white p-5 shadow-sm">
+            <h2 className="text-lg font-black">难度分布</h2>
+            <p className="mt-1 text-xs text-slate-400">深色部分为答对，浅色背景为全部尝试。</p>
+            <div className="mt-4">
+              <DifficultyBars data={byDifficulty} />
+            </div>
+          </div>
+        </section>
+
+        {/* 知识点掌握情况 */}
         <section className="rounded-3xl bg-white p-5 shadow-sm">
           <h2 className="text-lg font-black">知识点掌握情况</h2>
           <p className="mt-1 text-xs text-slate-400">正确率按全部作答次数计算；建议优先关注需要巩固的内容。</p>
@@ -126,6 +350,7 @@ export default function ParentReportPage() {
           </div>
         </section>
 
+        {/* 近期试卷任务 */}
         <section className="rounded-3xl bg-white p-5 shadow-sm">
           <h2 className="text-lg font-black">近期试卷任务</h2>
           <div className="mt-3 space-y-2">
@@ -144,6 +369,7 @@ export default function ParentReportPage() {
           </div>
         </section>
 
+        {/* 最近作答 */}
         <section className="rounded-3xl bg-white p-5 shadow-sm">
           <h2 className="text-lg font-black">最近作答</h2>
           <div className="mt-3 space-y-2">
