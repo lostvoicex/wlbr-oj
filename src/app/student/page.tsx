@@ -42,7 +42,7 @@ const TYPE_LABEL: Record<string, string> = {
 export default function StudentDashboard() {
   const router = useRouter();
   const { student, ready } = useStudent();
-  const [tab, setTab] = useState<"tasks" | "bank" | "records" | "stats" | "wrong" | "rewards" | "resources">("bank");
+  const [tab, setTab] = useState<"tasks" | "bank" | "records" | "stats" | "wrong" | "rewards" | "resources">("rewards");
   const [questions, setQuestions] = useState<QItem[]>([]);
   const [tasks, setTasks] = useState<any[]>([]);
   const [records, setRecords] = useState<RecordItem[]>([]);
@@ -208,12 +208,12 @@ export default function StudentDashboard() {
         <div className="mb-4 flex gap-2">
           {(
             [
+              ["rewards", "🎁 签到积分"],
               ["tasks", "📋 我的任务"],
               ["bank", "📚 题目练习"],
               ["wrong", "❌ 错题本"],
               ["records", "📝 我的记录"],
               ["stats", "📊 成绩统计"],
-              ["rewards", "🎁 签到积分"],
               ["resources", "📖 学习资源"],
             ] as const
           ).map(([k, label]) => (
@@ -811,6 +811,7 @@ function ResourcesTab() {
   const [data, setData] = useState<any>(null);
   const [err, setErr] = useState("");
   const [retry, setRetry] = useState(0);
+  const [expanded, setExpanded] = useState<string | null>(null);
 
   useEffect(() => {
     setErr("");
@@ -826,19 +827,61 @@ function ResourcesTab() {
     <section className="space-y-4">
       {/* 书籍推荐 */}
       <div className="rounded-2xl bg-white p-5 shadow-sm">
-        <h3 className="mb-3 font-bold text-slate-700">📖 编程书籍推荐</h3>
-        <div className="space-y-4">
+        <h3 className="mb-1 font-bold text-slate-700">📖 编程书籍推荐</h3>
+        <p className="mb-4 text-xs text-slate-400">点击书籍卡片可展开查看章节目录、推荐理由和阅读建议</p>
+        <div className="space-y-5">
           {data.books.map((cat: any) => (
             <div key={cat.level}>
               <p className="mb-2 text-sm font-bold text-indigo-500">{cat.level}</p>
               <div className="grid gap-2 sm:grid-cols-2">
-                {cat.items.map((b: any) => (
-                  <div key={b.title} className="rounded-xl border border-slate-100 p-3">
-                    <p className="font-bold text-slate-700">{b.title}</p>
-                    <p className="text-xs text-slate-400">作者：{b.author}</p>
-                    <p className="mt-1 text-sm text-slate-500">{b.desc}</p>
-                  </div>
-                ))}
+                {cat.items.map((b: any) => {
+                  const key = b.title;
+                  const isOpen = expanded === key;
+                  return (
+                    <div key={key} className={`rounded-xl border transition ${isOpen ? "border-indigo-300 shadow-md" : "border-slate-100"}`}>
+                      <button
+                        onClick={() => setExpanded(isOpen ? null : key)}
+                        className="flex w-full items-start gap-2 p-3 text-left"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <p className="font-bold text-slate-700">{b.title}</p>
+                            <span className="shrink-0 text-xs text-amber-500">{b.difficulty}</span>
+                          </div>
+                          <p className="text-xs text-slate-400">作者：{b.author} · 适合：{b.ageRange}</p>
+                          <p className="mt-1 text-sm text-slate-500">{b.desc}</p>
+                        </div>
+                        <span className={`shrink-0 text-slate-300 transition-transform ${isOpen ? "rotate-180" : ""}`}>▼</span>
+                      </button>
+                      {isOpen && (
+                        <div className="space-y-3 border-t border-slate-50 px-3 pb-4 pt-3">
+                          {/* 章节目录 */}
+                          <div>
+                            <p className="mb-1.5 text-xs font-bold text-indigo-400">📚 章节目录</p>
+                            <ul className="space-y-1">
+                              {b.chapters.map((ch: string, i: number) => (
+                                <li key={i} className="flex gap-2 text-xs text-slate-500">
+                                  <span className="text-slate-300">{i + 1}.</span>
+                                  <span>{ch}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                          {/* 推荐理由 */}
+                          <div className="rounded-lg bg-emerald-50/60 p-3">
+                            <p className="mb-1 text-xs font-bold text-emerald-600">💡 推荐理由</p>
+                            <p className="text-xs leading-5 text-slate-600">{b.why}</p>
+                          </div>
+                          {/* 阅读建议 */}
+                          <div className="rounded-lg bg-amber-50/60 p-3">
+                            <p className="mb-1 text-xs font-bold text-amber-600">✏️ 阅读建议</p>
+                            <p className="text-xs leading-5 text-slate-600">{b.tip}</p>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </div>
           ))}
@@ -852,7 +895,7 @@ function ResourcesTab() {
           {data.attention.map((a: any) => (
             <div key={a.title} className="rounded-xl bg-amber-50/50 p-4">
               <p className="font-bold text-amber-700">{a.title}</p>
-              <p className="mt-1 text-sm text-slate-500">{a.desc}</p>
+              <p className="mt-1 text-sm leading-5 text-slate-500">{a.desc}</p>
             </div>
           ))}
         </div>
