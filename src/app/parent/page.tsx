@@ -196,6 +196,14 @@ export default function ParentReportPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [report, setReport] = useState<any>(null);
+  const [mode, setMode] = useState<"code" | "phone" | "bind">("code");
+  // 绑定模式
+  const [bindPhone, setBindPhone] = useState("");
+  const [bindName, setBindName] = useState("");
+  const [bindClassCode, setBindClassCode] = useState("");
+  const [bindMsg, setBindMsg] = useState("");
+  // 手机号查询模式
+  const [queryPhone, setQueryPhone] = useState("");
 
   async function load(reportCode = code) {
     const normalized = reportCode.trim().toUpperCase();
@@ -218,34 +226,179 @@ export default function ParentReportPage() {
     }
   }
 
+  async function loadByPhone() {
+    const phone = queryPhone.trim();
+    if (!phone) {
+      setError("请输入已绑定的手机号");
+      return;
+    }
+    setLoading(true);
+    setError("");
+    try {
+      const data = await api<any>(`/api/parent/report?phone=${encodeURIComponent(phone)}`);
+      if (!data.ok) throw new Error(data.error || "手机号未绑定，请先绑定");
+      setReport(data.report);
+    } catch (e: any) {
+      setReport(null);
+      setError(e?.message || "查询失败，请稍后重试");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function doBind() {
+    if (!bindPhone.trim() || !bindName.trim() || !bindClassCode.trim()) {
+      setBindMsg("请填写完整信息");
+      return;
+    }
+    setLoading(true);
+    setBindMsg("");
+    try {
+      const data = await api<any>(`/api/parent/bind`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone: bindPhone.trim(), studentName: bindName.trim(), classCode: bindClassCode.trim() }),
+      });
+      if (data.ok) {
+        setBindMsg("绑定成功！可向老师获取报告码查看孩子的成长报告。");
+      } else {
+        setBindMsg(data.error || "绑定失败");
+      }
+    } catch (e: any) {
+      setBindMsg(e?.message || "网络错误，请稍后重试");
+    } finally {
+      setLoading(false);
+    }
+  }
+
   if (!report) {
     return (
       <main className="min-h-screen bg-[#faf7f2] px-4 py-10">
         <div className="mx-auto max-w-md rounded-3xl bg-white p-7 shadow-[0_10px_30px_rgba(0,0,0,0.06)]">
           <div className="mb-5 flex justify-center"><BrandLogoFull height={52} /></div>
           <h1 className="text-center text-2xl font-black text-slate-800">家长成长报告</h1>
-          <p className="mt-2 text-center text-sm leading-6 text-slate-500">
-            输入老师为每位学生单独发放的报告码，即可查看孩子的学习进度。报告为只读，不会影响学生账号。
-          </p>
-          <label className="mt-6 block text-sm font-bold text-slate-600" htmlFor="parent-code">家长报告码</label>
-          <input
-            id="parent-code"
-            value={code}
-            onChange={(e) => setCode(e.target.value.toUpperCase())}
-            onKeyDown={(e) => e.key === "Enter" && load()}
-            placeholder="例如：WLB8A2K6M9"
-            autoCapitalize="characters"
-            autoComplete="off"
-            className="mt-2 w-full rounded-2xl border-2 border-slate-200 px-4 py-3 text-center font-mono text-lg tracking-widest outline-none focus:border-[#ff7a45]"
-          />
-          {error && <p className="mt-3 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-600">{error}</p>}
-          <button
-            onClick={() => load()}
-            disabled={loading}
-            className="mt-4 min-h-11 w-full rounded-full bg-[#ff7a45] py-3 font-black text-white shadow-md transition hover:brightness-105 disabled:opacity-50"
-          >
-            {loading ? "正在读取报告…" : "查看成长报告"}
-          </button>
+
+          {/* 模式切换 */}
+          <div className="mt-5 flex gap-1 rounded-2xl bg-slate-100 p-1">
+            <button
+              onClick={() => { setMode("code"); setError(""); }}
+              className={`flex-1 rounded-xl py-2 text-sm font-bold transition ${mode === "code" ? "bg-white text-[#ff7a45] shadow" : "text-slate-400"}`}
+            >
+              报告码
+            </button>
+            <button
+              onClick={() => { setMode("phone"); setError(""); }}
+              className={`flex-1 rounded-xl py-2 text-sm font-bold transition ${mode === "phone" ? "bg-white text-[#ff7a45] shadow" : "text-slate-400"}`}
+            >
+              手机号查询
+            </button>
+            <button
+              onClick={() => { setMode("bind"); setError(""); setBindMsg(""); }}
+              className={`flex-1 rounded-xl py-2 text-sm font-bold transition ${mode === "bind" ? "bg-white text-[#ff7a45] shadow" : "text-slate-400"}`}
+            >
+              绑定手机
+            </button>
+          </div>
+
+          {mode === "code" ? (
+            <>
+              <p className="mt-4 text-center text-sm leading-6 text-slate-500">
+                输入老师为每位学生单独发放的报告码，即可查看孩子的学习进度。
+              </p>
+              <label className="mt-4 block text-sm font-bold text-slate-600" htmlFor="parent-code">家长报告码</label>
+              <input
+                id="parent-code"
+                value={code}
+                onChange={(e) => setCode(e.target.value.toUpperCase())}
+                onKeyDown={(e) => e.key === "Enter" && load()}
+                placeholder="例如：WLB8A2K6M9"
+                autoCapitalize="characters"
+                autoComplete="off"
+                className="mt-2 w-full rounded-2xl border-2 border-slate-200 px-4 py-3 text-center font-mono text-lg tracking-widest outline-none focus:border-[#ff7a45]"
+              />
+              {error && <p className="mt-3 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-600">{error}</p>}
+              <button
+                onClick={() => load()}
+                disabled={loading}
+                className="mt-4 min-h-11 w-full rounded-full bg-[#ff7a45] py-3 font-black text-white shadow-md transition hover:brightness-105 disabled:opacity-50"
+              >
+                {loading ? "正在读取报告…" : "查看成长报告"}
+              </button>
+            </>
+          ) : mode === "phone" ? (
+            <>
+              <p className="mt-4 text-center text-sm leading-6 text-slate-500">
+                已绑定手机的家长，直接输入手机号即可查看报告，无需报告码。
+              </p>
+              <label className="mt-4 block text-sm font-bold text-slate-600" htmlFor="parent-phone">手机号</label>
+              <input
+                id="parent-phone"
+                value={queryPhone}
+                onChange={(e) => setQueryPhone(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && loadByPhone()}
+                placeholder="请输入11位手机号"
+                maxLength={11}
+                className="mt-2 w-full rounded-2xl border-2 border-slate-200 px-4 py-3 text-center text-lg tracking-widest outline-none focus:border-[#ff7a45]"
+              />
+              {error && <p className="mt-3 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-600">{error}</p>}
+              <button
+                onClick={loadByPhone}
+                disabled={loading}
+                className="mt-4 min-h-11 w-full rounded-full bg-[#ff7a45] py-3 font-black text-white shadow-md transition hover:brightness-105 disabled:opacity-50"
+              >
+                {loading ? "正在读取报告…" : "查看成长报告"}
+              </button>
+              <p className="mt-3 text-center text-xs text-slate-400">
+                还没绑定？点击上方「绑定手机」先绑定
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="mt-4 text-center text-sm leading-6 text-slate-500">
+                绑定手机后，无需每次输入报告码。请填写孩子的信息进行绑定。
+              </p>
+              <div className="mt-4 space-y-3">
+                <div>
+                  <label className="block text-sm font-bold text-slate-600">家长手机号</label>
+                  <input
+                    value={bindPhone}
+                    onChange={(e) => setBindPhone(e.target.value)}
+                    placeholder="请输入11位手机号"
+                    maxLength={11}
+                    className="mt-1 w-full rounded-2xl border-2 border-slate-200 px-4 py-3 text-sm outline-none focus:border-[#ff7a45]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-bold text-slate-600">学生姓名</label>
+                  <input
+                    value={bindName}
+                    onChange={(e) => setBindName(e.target.value)}
+                    placeholder="孩子在学校使用的名字"
+                    className="mt-1 w-full rounded-2xl border-2 border-slate-200 px-4 py-3 text-sm outline-none focus:border-[#ff7a45]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-bold text-slate-600">班级码</label>
+                  <input
+                    value={bindClassCode}
+                    onChange={(e) => setBindClassCode(e.target.value.toUpperCase())}
+                    placeholder="6位班级码（问老师）"
+                    maxLength={6}
+                    className="mt-1 w-full rounded-2xl border-2 border-slate-200 px-4 py-3 text-center font-mono text-sm tracking-widest outline-none focus:border-[#ff7a45]"
+                  />
+                </div>
+              </div>
+              {bindMsg && <p className={`mt-3 rounded-xl px-3 py-2 text-sm ${bindMsg.includes("成功") ? "bg-emerald-50 text-emerald-600" : "bg-rose-50 text-rose-600"}`}>{bindMsg}</p>}
+              <button
+                onClick={doBind}
+                disabled={loading}
+                className="mt-4 min-h-11 w-full rounded-full bg-[#ff7a45] py-3 font-black text-white shadow-md transition hover:brightness-105 disabled:opacity-50"
+              >
+                {loading ? "绑定中…" : "绑定手机"}
+              </button>
+            </>
+          )}
+
           <div className="mt-5 flex items-center justify-between text-sm text-slate-400">
             <Link href="/" className="hover:text-slate-600">学生入口</Link>
             <span>报告码可在老师工作台获取</span>
@@ -264,6 +417,22 @@ export default function ParentReportPage() {
   const byDifficulty = summary.byDifficulty || [];
   const weekly = report.weekly || [];
   const accuracy = summary.total ? Math.round((summary.correct / summary.total) * 100) : 0;
+
+  // 薄弱点分析
+  const knowledge = report.knowledge || [];
+  const weakPoints = knowledge.filter((k: any) => k.accuracy < 60 && k.total >= 2);
+  const strongPoints = knowledge.filter((k: any) => k.accuracy >= 80);
+  const weakSuggestions: Record<string, string> = {
+    "循环": "建议多做循环结构的基础题，先画流程图理清思路，再写代码。可以尝试用表格手动模拟循环过程。",
+    "数组": "建议从一维数组的遍历开始练习，先理解下标概念，再逐步过渡到查找和排序。",
+    "变量": "变量是编程的基础，建议通过生活中的例子（如储物柜）理解变量存储，多动手输入输出练习。",
+    "条件判断": "建议用 if-else 画决策树，把生活中的选择（穿什么衣服）转化为条件判断练习。",
+    "函数": "建议从简单的无参函数开始，理解「输入→处理→输出」模型，再逐步学习参数和返回值。",
+    "输入输出": "建议多练习 cin/cout 和 input/print 的基本格式，注意数据类型匹配。",
+    "递归": "递归较难理解，建议从斐波那契数列入手，画出调用树帮助理解。",
+    "排序": "建议先掌握冒泡排序，理解比较和交换的过程，再学习选择排序和插入排序。",
+  };
+  const defaultSuggestion = "建议针对该知识点多做基础题，遇到不懂的及时问老师，先把概念理解透彻再挑战难题。";
 
   return (
     <main className="min-h-screen bg-[#faf7f2] px-4 py-5 text-slate-800">
@@ -347,6 +516,59 @@ export default function ParentReportPage() {
               </div>
             ))}
             {!report.knowledge?.length && <p className="rounded-xl bg-slate-50 py-8 text-center text-sm text-slate-400">完成练习后，这里会展示知识点掌握情况。</p>}
+          </div>
+        </section>
+
+        {/* 薄弱点分析与提升建议 */}
+        <section className="rounded-3xl bg-white p-5 shadow-sm">
+          <h2 className="text-lg font-black">薄弱点分析与提升建议</h2>
+          <p className="mt-1 text-xs text-slate-400">基于孩子近期作答数据自动识别，正确率低于 60% 的知识点会标红展示。</p>
+          <div className="mt-4 space-y-4">
+            {weakPoints.length > 0 ? (
+              weakPoints.map((k: any) => (
+                <div key={k.name} className="rounded-2xl border border-rose-100 bg-rose-50/50 p-4">
+                  <div className="flex items-center gap-2">
+                    <span className="rounded-full bg-rose-100 px-2 py-0.5 text-xs font-bold text-rose-600">需关注</span>
+                    <span className="font-bold text-slate-800">{k.name}</span>
+                    <span className="text-sm text-rose-500">正确率 {k.accuracy}%</span>
+                  </div>
+                  <p className="mt-2 text-sm leading-6 text-slate-600">
+                    {weakSuggestions[k.name] || defaultSuggestion}
+                  </p>
+                </div>
+              ))
+            ) : (
+              <div className="rounded-2xl bg-emerald-50 p-4">
+                <p className="text-sm font-bold text-emerald-600">目前没有明显的薄弱知识点，继续保持！</p>
+                {strongPoints.length > 0 && (
+                  <p className="mt-1 text-xs text-emerald-500">
+                    掌握良好的知识点：{strongPoints.map((s: any) => s.name).join("、")}
+                  </p>
+                )}
+              </div>
+            )}
+            {/* 整体建议 */}
+            <div className="rounded-2xl bg-amber-50 p-4">
+              <p className="text-sm font-bold text-amber-700">整体提升建议</p>
+              <ul className="mt-2 space-y-1.5 text-sm text-slate-600">
+                {accuracy < 60 ? (
+                  <li>当前整体正确率偏低，建议从基础题开始，确保每个知识点都有足够的练习量。</li>
+                ) : accuracy < 80 ? (
+                  <li>正确率在进步中，建议针对薄弱知识点重点突破，同时保持每日练习习惯。</li>
+                ) : (
+                  <li>掌握情况很好！可以适当挑战更高难度的题目，参加编程竞赛拓展视野。</li>
+                )}
+                {(summary.total || 0) < 20 && (
+                  <li>练习量还比较少，建议每天至少完成 3-5 道题，循序渐进。</li>
+                )}
+                {weakPoints.length >= 2 && (
+                  <li>多个知识点需要巩固，建议一次专注一个知识点，练熟后再进入下一个。</li>
+                )}
+                {byType.find((t: any) => t.label === "编程" && t.value > 0 && summary.byType?.find((s: any) => s.type === "program" && s.correct / s.total < 0.5)) && (
+                  <li>编程题正确率偏低，建议先理解题目要求，写出思路再动手编码，遇到编译错误不要急，逐行检查。</li>
+                )}
+              </ul>
+            </div>
           </div>
         </section>
 

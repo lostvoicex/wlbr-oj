@@ -42,7 +42,7 @@ const TYPE_LABEL: Record<string, string> = {
 export default function StudentDashboard() {
   const router = useRouter();
   const { student, ready } = useStudent();
-  const [tab, setTab] = useState<"tasks" | "bank" | "records" | "stats">("bank");
+  const [tab, setTab] = useState<"tasks" | "bank" | "records" | "stats" | "wrong" | "rewards" | "resources">("bank");
   const [questions, setQuestions] = useState<QItem[]>([]);
   const [tasks, setTasks] = useState<any[]>([]);
   const [records, setRecords] = useState<RecordItem[]>([]);
@@ -210,8 +210,11 @@ export default function StudentDashboard() {
             [
               ["tasks", "📋 我的任务"],
               ["bank", "📚 题目练习"],
+              ["wrong", "❌ 错题本"],
               ["records", "📝 我的记录"],
               ["stats", "📊 成绩统计"],
+              ["rewards", "🎁 签到积分"],
+              ["resources", "📖 学习资源"],
             ] as const
           ).map(([k, label]) => (
             <button
@@ -527,6 +530,10 @@ export default function StudentDashboard() {
             </div>
           </section>
         )}
+
+        {tab === "wrong" && <WrongQuestionsTab />}
+        {tab === "rewards" && <RewardsTab />}
+        {tab === "resources" && <ResourcesTab />}
       </div>
     </main>
   );
@@ -557,5 +564,315 @@ function StatBar({
         />
       </div>
     </div>
+  );
+}
+
+/* =================== 错题本 =================== */
+function WrongQuestionsTab() {
+  const [data, setData] = useState<any>(null);
+  const [err, setErr] = useState("");
+  const [retry, setRetry] = useState(0);
+  const router = useRouter();
+
+  useEffect(() => {
+    const s = loadStudent();
+    if (!s) return;
+    setErr("");
+    api<any>(`/api/student/wrong-questions?studentId=${s.id}`)
+      .then((d) => setData(d))
+      .catch((e) => setErr(e?.message || "加载失败"));
+  }, [retry]);
+
+  if (err) return <FetchError message={err} onRetry={() => setRetry((r) => r + 1)} />;
+  if (!data) return <p className="py-8 text-center text-slate-400">加载中…</p>;
+  if (data.total === 0)
+    return (
+      <div className="rounded-2xl bg-white p-8 text-center shadow-sm">
+        <p className="text-4xl mb-2">🎉</p>
+        <p className="font-bold text-slate-700">还没有错题！</p>
+        <p className="text-sm text-slate-400">继续保持，你做得很棒！</p>
+      </div>
+    );
+
+  const groups = data.groups || {};
+  const kpNames = Object.keys(groups);
+
+  return (
+    <section>
+      <div className="mb-4 flex items-center gap-2">
+        <h2 className="text-lg font-black text-slate-800">❌ 错题本</h2>
+        <span className="rounded-full bg-red-100 px-3 py-0.5 text-sm font-bold text-red-600">
+          共 {data.total} 题
+        </span>
+      </div>
+      <div className="space-y-4">
+        {kpNames.map((kp) => (
+          <div key={kp} className="rounded-2xl bg-white p-4 shadow-sm">
+            <h3 className="mb-3 flex items-center gap-2 font-bold text-slate-700">
+              <span className="rounded-lg bg-indigo-100 px-2 py-0.5 text-sm text-indigo-600">{kp}</span>
+              <span className="text-sm text-slate-400">{groups[kp].length} 题</span>
+            </h3>
+            <div className="space-y-2">
+              {groups[kp].map((q: any) => (
+                <div
+                  key={q.questionId}
+                  className="flex items-center gap-3 rounded-xl border border-slate-100 p-3 transition hover:border-indigo-200 hover:bg-indigo-50/30"
+                >
+                  <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-xs font-bold ${
+                    q.type === "program" ? "bg-emerald-100 text-emerald-600" :
+                    q.type === "multi" ? "bg-cyan-100 text-cyan-600" :
+                    q.type === "judge" ? "bg-purple-100 text-purple-600" :
+                    "bg-blue-100 text-blue-600"
+                  }`}>
+                    {q.type === "program" ? "编程" : q.type === "multi" ? "多选" : q.type === "judge" ? "判断" : "单选"}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium text-slate-700">{q.title}</p>
+                    <p className="text-xs text-slate-400">
+                      难度{"★".repeat(q.difficulty)} · 上次：{q.lastResult}
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => router.push(`/question/${q.questionId}?studentId=${loadStudent()?.id}`)}
+                    className="shrink-0 rounded-xl bg-indigo-500 px-4 py-1.5 text-xs font-bold text-white transition hover:bg-indigo-600"
+                  >
+                    重做
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/* =================== 签到积分 =================== */
+function RewardsTab() {
+  const [points, setPoints] = useState(0);
+  const [history, setHistory] = useState<any[]>([]);
+  const [checkInDays, setCheckInDays] = useState<string[]>([]);
+  const [redemptions, setRedemptions] = useState<any[]>([]);
+  const [gifts, setGifts] = useState<any[]>([]);
+  const [msg, setMsg] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    const s = loadStudent();
+    if (!s) return;
+    Promise.all([
+      api<any>(`/api/student/check-in?studentId=${s.id}`),
+      api<any>(`/api/student/gifts`),
+    ]).then(([ci, gf]) => {
+      setPoints(ci.points || 0);
+      setHistory(ci.history || []);
+      setCheckInDays(ci.checkInDays || []);
+      setRedemptions(ci.redemptions || []);
+      setGifts(gf.gifts || []);
+    }).catch(() => {});
+  }, [retry]);
+
+  const today = new Date().toISOString().slice(0, 10);
+  const checkedToday = checkInDays.includes(today);
+
+  async function doCheckIn() {
+    const s = loadStudent();
+    if (!s) return;
+    setLoading(true);
+    setMsg("");
+    try {
+      const d = await api<any>(`/api/student/check-in?studentId=${s.id}`, { method: "POST" });
+      if (d.ok) {
+        setPoints(d.totalPoints || 0);
+        setMsg(`签到成功！获得 ${d.points} 积分 🎉`);
+        setRetry((r) => r + 1);
+      } else {
+        setMsg(d.error || "签到失败");
+      }
+    } catch (e: any) {
+      setMsg(e?.message || "网络错误");
+    }
+    setLoading(false);
+  }
+
+  async function redeem(giftId: number, name: string, cost: number) {
+    const s = loadStudent();
+    if (!s) return;
+    if (!confirm(`确认用 ${cost} 积分兑换「${name}」？`)) return;
+    try {
+      const d = await api<any>(`/api/student/gifts/redeem?studentId=${s.id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ giftId }),
+      });
+      if (d.ok) {
+        setMsg(`兑换成功！请找老师领取「${name}」🎁`);
+        setRetry((r) => r + 1);
+      } else {
+        setMsg(d.error || "兑换失败");
+      }
+    } catch (e: any) {
+      setMsg(e?.message || "网络错误");
+    }
+  }
+
+  return (
+    <section className="space-y-4">
+      {/* 签到卡片 */}
+      <div className="rounded-2xl bg-gradient-to-br from-amber-400 to-orange-400 p-5 text-white shadow-sm">
+        <div className="flex items-center justify-between">
+          <div>
+            <p className="text-sm opacity-90">我的积分</p>
+            <p className="text-4xl font-black">{points}</p>
+          </div>
+          <button
+            onClick={doCheckIn}
+            disabled={checkedToday || loading}
+            className={`rounded-2xl px-6 py-3 font-bold transition ${
+              checkedToday ? "bg-white/30 cursor-not-allowed" : "bg-white text-orange-500 hover:scale-105"
+            }`}
+          >
+            {checkedToday ? "今日已签 ✓" : loading ? "签到中…" : "每日签到 +5"}
+          </button>
+        </div>
+        {msg && <p className="mt-2 text-sm font-medium">{msg}</p>}
+        <div className="mt-3 flex gap-1">
+          {Array.from({ length: 7 }, (_, i) => {
+            const d = new Date();
+            d.setDate(d.getDate() - i);
+            const ds = d.toISOString().slice(0, 10);
+            return (
+              <div key={i} className={`flex h-8 w-8 items-center justify-center rounded-lg text-xs ${
+                checkInDays.includes(ds) ? "bg-white/80 text-orange-500" : "bg-white/20"
+              }`}>
+                {d.getDate()}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 礼品兑换 */}
+      <div className="rounded-2xl bg-white p-5 shadow-sm">
+        <h3 className="mb-3 font-bold text-slate-700">🎁 积分商城</h3>
+        {gifts.length === 0 ? (
+          <p className="text-sm text-slate-400">商城正在准备中…</p>
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2">
+            {gifts.map((g) => (
+              <div key={g.id} className="flex items-center gap-3 rounded-xl border border-slate-100 p-3">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-2xl">🎁</div>
+                <div className="min-w-0 flex-1">
+                  <p className="font-bold text-slate-700">{g.name}</p>
+                  <p className="text-xs text-slate-400">{g.description}</p>
+                  <p className="text-sm font-bold text-amber-500">{g.pointsRequired} 积分</p>
+                </div>
+                <button
+                  onClick={() => redeem(g.id, g.name, g.pointsRequired)}
+                  disabled={points < g.pointsRequired}
+                  className={`shrink-0 rounded-xl px-4 py-2 text-xs font-bold transition ${
+                    points < g.pointsRequired
+                      ? "bg-slate-100 text-slate-300 cursor-not-allowed"
+                      : "bg-amber-500 text-white hover:bg-amber-600"
+                  }`}
+                >
+                  兑换
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* 积分明细 */}
+      {history.length > 0 && (
+        <div className="rounded-2xl bg-white p-5 shadow-sm">
+          <h3 className="mb-3 font-bold text-slate-700">📋 积分明细</h3>
+          <div className="space-y-1">
+            {history.map((h, i) => (
+              <div key={i} className="flex items-center justify-between border-b border-slate-50 py-2 text-sm">
+                <span className="text-slate-600">{h.reason}</span>
+                <span className={`font-bold ${h.delta > 0 ? "text-emerald-500" : "text-red-400"}`}>
+                  {h.delta > 0 ? "+" : ""}{h.delta}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/* =================== 学习资源 =================== */
+function ResourcesTab() {
+  const [data, setData] = useState<any>(null);
+  const [err, setErr] = useState("");
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    setErr("");
+    api<any>(`/api/student/resources`)
+      .then(setData)
+      .catch((e) => setErr(e?.message || "加载失败"));
+  }, [retry]);
+
+  if (err) return <FetchError message={err} onRetry={() => setRetry((r) => r + 1)} />;
+  if (!data) return <p className="py-8 text-center text-slate-400">加载中…</p>;
+
+  return (
+    <section className="space-y-4">
+      {/* 书籍推荐 */}
+      <div className="rounded-2xl bg-white p-5 shadow-sm">
+        <h3 className="mb-3 font-bold text-slate-700">📖 编程书籍推荐</h3>
+        <div className="space-y-4">
+          {data.books.map((cat: any) => (
+            <div key={cat.level}>
+              <p className="mb-2 text-sm font-bold text-indigo-500">{cat.level}</p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {cat.items.map((b: any) => (
+                  <div key={b.title} className="rounded-xl border border-slate-100 p-3">
+                    <p className="font-bold text-slate-700">{b.title}</p>
+                    <p className="text-xs text-slate-400">作者：{b.author}</p>
+                    <p className="mt-1 text-sm text-slate-500">{b.desc}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* 注意力提升 */}
+      <div className="rounded-2xl bg-white p-5 shadow-sm">
+        <h3 className="mb-3 font-bold text-slate-700">🧠 专注力提升方法</h3>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {data.attention.map((a: any) => (
+            <div key={a.title} className="rounded-xl bg-amber-50/50 p-4">
+              <p className="font-bold text-amber-700">{a.title}</p>
+              <p className="mt-1 text-sm text-slate-500">{a.desc}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* 竞赛信息 */}
+      <div className="rounded-2xl bg-white p-5 shadow-sm">
+        <h3 className="mb-3 font-bold text-slate-700">🏆 编程竞赛与考级</h3>
+        <div className="space-y-2">
+          {data.competitions.map((c: any) => (
+            <div key={c.name} className="flex items-center gap-3 rounded-xl border border-slate-100 p-3">
+              <span className="rounded-lg bg-emerald-100 px-2 py-1 text-xs font-bold text-emerald-600">{c.level}</span>
+              <div className="min-w-0 flex-1">
+                <p className="font-bold text-slate-700">{c.name}</p>
+                <p className="text-xs text-slate-400">{c.time} · {c.desc}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
   );
 }

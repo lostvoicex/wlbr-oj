@@ -140,6 +140,7 @@ export default function TeacherAdmin() {
               ["schedule", "📅 课表导入"],
               ["archive", "🗂️ 教学记录"],
               ["data", "📊 班级数据"],
+              ["assess", "🎯 能力评估"],
             ] as const
           ).map(([k, label]) => (
             <button
@@ -161,6 +162,7 @@ export default function TeacherAdmin() {
         {tab === "schedule" && <ScheduleImport onImported={() => setTab("archive")} />}
         {tab === "archive" && <ArchiveTab />}
         {tab === "data" && <DataTab />}
+        {tab === "assess" && <AssessTab />}
       </div>
     </main>
   );
@@ -430,6 +432,199 @@ function ClassCard({ cls, onChanged }: { cls: any; onChanged: () => void }) {
 
       <AssignBlock clsId={cls.id} onChanged={onChanged} />
     </div>
+  );
+}
+
+/** 能力评估 Tab：选择学生 → AI 生成能力评估报告 */
+function AssessTab() {
+  const [classes, setClasses] = useState<any[]>([]);
+  const [classId, setClassId] = useState<number | null>(null);
+  const [students, setStudents] = useState<any[]>([]);
+  const [studentId, setStudentId] = useState<number | null>(null);
+  const [assessment, setAssessment] = useState<any>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    tapi("/api/teacher/classes").then((d) => {
+      setClasses(d.classes || []);
+      if (d.classes?.length) setClassId(d.classes[0].id);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (classId === null) return;
+    // 复用 classes API 获取班级下的学生列表
+    tapi(`/api/teacher/classes`).then(async (d) => {
+      const cls = (d.classes || []).find((c: any) => c.id === classId);
+      setStudents(cls?.students || []);
+      if (cls?.students?.length) setStudentId(cls.students[0].id);
+      setAssessment(null);
+    });
+  }, [classId]);
+
+  async function fetchAssessment() {
+    if (!studentId) return;
+    setLoading(true);
+    setError("");
+    setAssessment(null);
+    try {
+      const d = await tapi<any>(`/api/teacher/assessment/${studentId}`);
+      if (d.ok === false) throw new Error(d.error || "评估失败");
+      setAssessment({ ...d.assessment, studentName: students.find((s) => s.id === studentId)?.name || "" });
+    } catch (e: any) {
+      setError(e?.message || "AI 评估暂时不可用，请稍后重试");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const LEVEL_LABEL: Record<string, { label: string; color: string; bg: string }> = {
+    "入门": { label: "入门", color: "text-emerald-600", bg: "bg-emerald-100" },
+    "基础": { label: "基础", color: "text-sky-600", bg: "bg-sky-100" },
+    "进阶": { label: "进阶", color: "text-amber-600", bg: "bg-amber-100" },
+    "提高": { label: "提高", color: "text-orange-600", bg: "bg-orange-100" },
+    "竞赛预备": { label: "竞赛预备", color: "text-rose-600", bg: "bg-rose-100" },
+    beginner: { label: "入门", color: "text-emerald-600", bg: "bg-emerald-100" },
+    intermediate: { label: "进阶", color: "text-amber-600", bg: "bg-amber-100" },
+    advanced: { label: "提高", color: "text-orange-600", bg: "bg-orange-100" },
+    expert: { label: "竞赛", color: "text-rose-600", bg: "bg-rose-100" },
+  };
+  const levelInfo = assessment?.level ? LEVEL_LABEL[assessment.level] || { label: assessment.level, color: "text-slate-600", bg: "bg-slate-100" } : null;
+  const strengths = assessment?.strengths || [];
+  const weaknesses = assessment?.weaknesses || [];
+  const competition = assessment?.competition?.reason || (typeof assessment?.competition === "string" ? assessment.competition : "");
+  const plan = Array.isArray(assessment?.plan) ? (assessment.plan as string[]).join("\n") : (assessment?.plan || "");
+  const advice = assessment?.advice || "";
+  const summary = assessment?.summary || "";
+
+  return (
+    <section className="space-y-4">
+      <div className="rounded-2xl bg-white p-5 shadow-sm">
+        <h3 className="font-black text-slate-800">学生能力评估</h3>
+        <p className="mt-1 text-sm text-slate-500">AI 根据学生做题数据，综合评估当前能力水平、适合的竞赛方向和学习路径规划。</p>
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <select
+            value={classId ?? ""}
+            onChange={(e) => setClassId(Number(e.target.value))}
+            className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
+          >
+            {classes.map((c) => (
+              <option key={c.id} value={c.id}>{c.name}</option>
+            ))}
+          </select>
+          <select
+            value={studentId ?? ""}
+            onChange={(e) => setStudentId(Number(e.target.value))}
+            className="rounded-lg border border-slate-200 px-3 py-2 text-sm"
+          >
+            {students.map((s) => (
+              <option key={s.id} value={s.id}>{s.name}</option>
+            ))}
+          </select>
+          <button
+            onClick={fetchAssessment}
+            disabled={loading || !studentId}
+            className="rounded-xl bg-[#ff7a45] px-5 py-2 text-sm font-bold text-white shadow-sm transition hover:brightness-105 disabled:opacity-50"
+          >
+            {loading ? "AI 评估中…" : "生成评估报告"}
+          </button>
+        </div>
+        {error && (
+          <p className="mt-3 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-600">{error}</p>
+        )}
+      </div>
+
+      {/* 加载中 */}
+      {loading && (
+        <div className="rounded-2xl bg-white p-8 text-center shadow-sm">
+          <div className="mx-auto mb-3 h-8 w-8 animate-spin rounded-full border-3 border-slate-200 border-t-[#ff7a45]" />
+          <p className="text-sm text-slate-500">AI 正在分析学生的做题数据，请稍候…</p>
+        </div>
+      )}
+
+      {/* 评估结果 */}
+      {assessment && !loading && (
+        <div className="space-y-4">
+          {/* 能力等级 */}
+          <div className="rounded-2xl bg-white p-5 shadow-sm">
+            <div className="flex flex-wrap items-center gap-3">
+              <h3 className="text-lg font-black text-slate-800">{assessment.studentName} 的能力评估</h3>
+              {levelInfo && (
+                <span className={`rounded-full ${levelInfo.bg} px-3 py-1 text-sm font-bold ${levelInfo.color}`}>
+                  {levelInfo.label}水平
+                </span>
+              )}
+            </div>
+            <p className="mt-2 text-sm leading-6 text-slate-600">{assessment.summary}</p>
+          </div>
+
+          {/* 优势 */}
+          {strengths.length > 0 && (
+            <div className="rounded-2xl bg-white p-5 shadow-sm">
+              <h4 className="flex items-center gap-2 font-black text-emerald-600">
+                <span className="text-lg">💪</span> 优势项
+              </h4>
+              <ul className="mt-3 space-y-2">
+                {strengths.map((s: string, i: number) => (
+                  <li key={i} className="flex gap-2 text-sm text-slate-600">
+                    <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
+                    {s}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {/* 薄弱项 */}
+          {weaknesses.length > 0 && (
+            <div className="rounded-2xl bg-white p-5 shadow-sm">
+              <h4 className="flex items-center gap-2 font-black text-rose-600">
+                <span className="text-lg">📌</span> 需提升项
+              </h4>
+              <ul className="mt-3 space-y-2">
+                {weaknesses.map((w: string, i: number) => (
+                  <li key={i} className="flex gap-2 text-sm text-slate-600">
+                    <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-rose-400" />
+                    {w}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {/* 竞赛推荐 */}
+          {competition && (
+            <div className="rounded-2xl bg-white p-5 shadow-sm">
+              <h4 className="flex items-center gap-2 font-black text-sky-600">
+                <span className="text-lg">🏆</span> 适合的竞赛方向
+              </h4>
+              <p className="mt-2 text-sm leading-6 text-slate-600">{competition}</p>
+            </div>
+          )}
+
+          {/* 学习路径规划 */}
+          {plan && (
+            <div className="rounded-2xl bg-white p-5 shadow-sm">
+              <h4 className="flex items-center gap-2 font-black text-indigo-600">
+                <span className="text-lg">🗺️</span> 学习路径规划
+              </h4>
+              <p className="mt-2 whitespace-pre-line text-sm leading-6 text-slate-600">{plan}</p>
+            </div>
+          )}
+
+          {/* 老师建议 */}
+          {advice && (
+            <div className="rounded-2xl bg-amber-50 p-5 shadow-sm">
+              <h4 className="flex items-center gap-2 font-black text-amber-700">
+                <span className="text-lg">💡</span> 教学建议
+              </h4>
+              <p className="mt-2 text-sm leading-6 text-slate-600">{advice}</p>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
   );
 }
 

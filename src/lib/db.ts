@@ -462,6 +462,55 @@ class Store {
         PRIMARY KEY(job_id, question_id)
       );
       CREATE INDEX IF NOT EXISTS idx_gjq_job ON generation_job_questions(job_id);
+
+      -- ========== 错题本 / 签到积分 / 家长绑定 ==========
+      -- 家长手机绑定
+      ALTER TABLE students ADD COLUMN IF NOT EXISTS parent_phone TEXT DEFAULT '';
+      CREATE INDEX IF NOT EXISTS idx_students_parent_phone ON students(parent_phone) WHERE parent_phone IS NOT NULL AND parent_phone <> '';
+
+      -- 签到记录
+      CREATE TABLE IF NOT EXISTS check_ins(
+        id SERIAL PRIMARY KEY,
+        student_id INT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+        check_date DATE NOT NULL,
+        points INT NOT NULL DEFAULT 5,
+        created_at TIMESTAMPTZ DEFAULT now(),
+        UNIQUE(student_id, check_date)
+      );
+      CREATE INDEX IF NOT EXISTS idx_checkins_student ON check_ins(student_id);
+
+      -- 积分明细
+      CREATE TABLE IF NOT EXISTS point_ledger(
+        id SERIAL PRIMARY KEY,
+        student_id INT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+        delta INT NOT NULL,
+        reason TEXT NOT NULL DEFAULT '',
+        created_at TIMESTAMPTZ DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS idx_ledger_student ON point_ledger(student_id);
+
+      -- 礼品
+      CREATE TABLE IF NOT EXISTS gifts(
+        id SERIAL PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT DEFAULT '',
+        points_required INT NOT NULL DEFAULT 0,
+        stock INT NOT NULL DEFAULT -1,
+        icon TEXT DEFAULT 'gift',
+        active BOOLEAN NOT NULL DEFAULT true,
+        created_at TIMESTAMPTZ DEFAULT now()
+      );
+      -- 礼品兑换记录
+      CREATE TABLE IF NOT EXISTS gift_redemptions(
+        id SERIAL PRIMARY KEY,
+        student_id INT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+        gift_id INT NOT NULL REFERENCES gifts(id) ON DELETE CASCADE,
+        gift_name TEXT NOT NULL,
+        points_cost INT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        created_at TIMESTAMPTZ DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS idx_redemptions_student ON gift_redemptions(student_id);
     `);
   }
 
@@ -534,6 +583,23 @@ class Store {
     for (const r of noParentCode.rows) {
       const code = await this.genParentCode();
       await this.pool.query(`UPDATE students SET parent_code=$1 WHERE id=$2`, [code, num(r.id)]);
+    }
+    // 默认礼品
+    const gc = await this.pool.query(`SELECT COUNT(*)::int AS c FROM gifts`);
+    if (!gc.rows[0].c) {
+      const defaultGifts = [
+        { name: "免做一题券", desc: "可免除任意一道作业题（需老师确认）", pts: 50, stock: -1, icon: "ticket" },
+        { name: "精美贴纸一套", desc: "编程主题卡通贴纸，共12张", pts: 100, stock: 50, icon: "sticker" },
+        { name: "编程笔记本", desc: "专属编程主题笔记本一本", pts: 200, stock: 20, icon: "book" },
+        { name: "30分钟自由上机时间", desc: "可在自由时间使用电脑探索编程", pts: 300, stock: -1, icon: "clock" },
+        { name: "瓦力贝尔定制鼠标垫", desc: "品牌定制大号鼠标垫", pts: 500, stock: 10, icon: "mouse" },
+      ];
+      for (const g of defaultGifts) {
+        await this.pool.query(
+          `INSERT INTO gifts(name,description,points_required,stock,icon) VALUES($1,$2,$3,$4,$5)`,
+          [g.name, g.desc, g.pts, g.stock, g.icon],
+        );
+      }
     }
     // 样例题归入演示教师私有题库
     const q = await this.pool.query(`SELECT COUNT(*)::int AS c FROM questions`);
@@ -1842,6 +1908,263 @@ class Store {
     };
   }
 
+  async parentReportByStudentId(sid: number): Promise<any | null> {
+    await this.ensure();
+    const sr = await this.pool.query(
+      `SELECT s.parent_code FROM students s WHERE s.id=$1 LIMIT 1`,
+      [sid],
+    );
+    if (!sr.rows.length || !sr.rows[0].parent_code) {
+      // 没有 parent_code，直接构建报告
+      const student = await this.getStudent(sid);
+      if (!student) return null;
+      return this._buildParentReport(sid, student.name, str(student.class_name));
+    }
+    return this.parentReport(str(sr.rows[0].parent_code));
+  }
+
+  private async _buildParentReport(sid: number, studentName: string, className: string): Promise<any> {
+    const summary = await this.studentStats(sid);
+    const weekly = await this.pool.query(
+      `SELECT COALESCE(date_trunc('day', r.created_at), '1970-01-01')::date AS day,
+              COUNT(*)::int AS total,
+              SUM(CASE WHEN r.is_correct=1 THEN 1 ELSE 0 END)::int AS correct
+       FROM submissions r
+       WHERE r.student_id=$1 AND r.created_at >= NOW() - INTERVAL '14 days'
+       GROUP BY 1 ORDER BY day ASC`,
+      [sid],
+    );
+    const kr = await this.pool.query(
+      `SELECT COALESCE(NULLIF(q.knowledge_point,''),'未分类') AS name,
+              COUNT(*)::int AS total,
+              SUM(CASE WHEN r.is_correct=1 THEN 1 ELSE 0 END)::int AS correct
+       FROM submissions r JOIN questions q ON q.id=r.question_id
+       WHERE r.student_id=$1 GROUP BY COALESCE(NULLIF(q.knowledge_point,''),'未分类')
+       ORDER BY total DESC,name ASC LIMIT 12`,
+      [sid],
+    );
+    const rr = await this.pool.query(
+      `SELECT r.id,r.type,r.result,r.is_correct,r.created_at,q.title,q.difficulty,q.knowledge_point
+       FROM submissions r LEFT JOIN questions q ON q.id=r.question_id
+       WHERE r.student_id=$1 ORDER BY r.id DESC LIMIT 10`,
+      [sid],
+    );
+    const ar = await this.pool.query(
+      `SELECT a.id,a.title,a.publish_at,a.deadline,a.ended,
+              (SELECT COUNT(*)::int FROM assignment_items ai WHERE ai.assignment_id=a.id) AS total,
+              (SELECT COUNT(*)::int FROM assignment_progress ap
+               WHERE ap.assignment_id=a.id AND ap.student_id=$1 AND ap.is_correct=1) AS done
+       FROM assignments a JOIN students s ON s.class_id=a.class_id
+       WHERE s.id=$1 AND (a.publish_at IS NULL OR a.publish_at<=now())
+       ORDER BY a.created_at DESC LIMIT 10`,
+      [sid],
+    );
+    return {
+      student: { name: studentName, className },
+      summary,
+      weekly: weekly.rows,
+      knowledge: kr.rows.map((row) => ({
+        name: str(row.name), total: num(row.total), correct: num(row.correct),
+        accuracy: num(row.total) ? Math.round((num(row.correct) / num(row.total)) * 100) : 0,
+      })),
+      records: rr.rows.map((row) => ({
+        id: num(row.id), type: str(row.type), result: str(row.result),
+        correct: num(row.is_correct) === 1, title: str(row.title) || "题目",
+        difficulty: num(row.difficulty), knowledgePoint: str(row.knowledge_point) || "未分类",
+        createdAt: new Date(row.created_at).toISOString(),
+      })),
+      assignments: ar.rows.map((row) => ({
+        id: num(row.id), title: str(row.title), publishAt: row.publish_at ? new Date(row.publish_at).toISOString() : null,
+        deadline: row.deadline ? new Date(row.deadline).toISOString() : null, ended: !!row.ended,
+        total: num(row.total), done: num(row.done),
+      })),
+      generatedAt: new Date().toISOString(),
+    };
+  }
+  async wrongQuestions(sid: number): Promise<any[]> {
+    await this.ensure();
+    const rows = await this.pool.query(
+      `SELECT DISTINCT ON (s.question_id)
+          s.question_id, s.type, s.result, s.created_at,
+          q.title, q.stem, q.knowledge_point, q.difficulty, q.options, q.answer, q.analysis
+       FROM submissions s
+       JOIN questions q ON q.id = s.question_id
+       WHERE s.student_id=$1 AND s.is_correct=0
+       ORDER BY s.question_id, s.created_at DESC`,
+      [sid],
+    );
+    return rows.rows.map((r) => ({
+      questionId: num(r.question_id),
+      type: str(r.type),
+      title: str(r.title) || "题目",
+      knowledgePoint: str(r.knowledge_point) || "未分类",
+      difficulty: num(r.difficulty),
+      lastResult: str(r.result),
+      lastAttempt: new Date(r.created_at).toISOString(),
+      stem: str(r.stem),
+      options: r.options,
+      answer: str(r.answer),
+      analysis: str(r.analysis),
+    }));
+  }
+
+  /* ---------- 家长手机绑定 ---------- */
+  async bindParentPhone(phone: string, studentName: string, classCode: string): Promise<{ ok: boolean; error?: string; studentName?: string }> {
+    await this.ensure();
+    const cls = await this.pool.query(`SELECT id FROM classes WHERE code=$1`, [classCode]);
+    if (!cls.rows.length) return { ok: false, error: "班级码不正确" };
+    const cid = num(cls.rows[0].id);
+    const st = await this.pool.query(
+      `SELECT id, name, parent_phone FROM students WHERE class_id=$1 AND name=$2`,
+      [cid, studentName],
+    );
+    if (!st.rows.length) return { ok: false, error: "该班级没有这名学生，请确认姓名" };
+    const student = st.rows[0];
+    if (str(student.parent_phone) && str(student.parent_phone) !== phone) {
+      return { ok: false, error: "该学生已被其他手机绑定，如需更改请联系老师" };
+    }
+    await this.pool.query(`UPDATE students SET parent_phone=$1 WHERE id=$2`, [phone, student.id]);
+    return { ok: true, studentName: str(student.name) };
+  }
+
+  async findStudentByPhone(phone: string): Promise<number | null> {
+    await this.ensure();
+    const r = await this.pool.query(
+      `SELECT id FROM students WHERE parent_phone=$1 LIMIT 1`, [phone],
+    );
+    return r.rows.length ? num(r.rows[0].id) : null;
+  }
+
+  /* ---------- 签到积分 ---------- */
+  async checkIn(sid: number): Promise<{ ok: boolean; points?: number; totalPoints?: number; error?: string }> {
+    await this.ensure();
+    const today = new Date().toISOString().slice(0, 10);
+    try {
+      // 连续签到奖励：1天5分，连续3天+5，连续7天+10
+      const recent = await this.pool.query(
+        `SELECT check_date FROM check_ins WHERE student_id=$1 ORDER BY check_date DESC LIMIT 6`, [sid],
+      );
+      let bonus = 0;
+      let streak = 1;
+      if (recent.rows.length > 0) {
+        const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+        if (str(recent.rows[0].check_date).slice(0, 10) === yesterday) {
+          streak = recent.rows.length + 1;
+        }
+      }
+      if (streak >= 7) bonus = 10;
+      else if (streak >= 3) bonus = 5;
+      const points = 5 + bonus;
+
+      await this.pool.query(
+        `INSERT INTO check_ins(student_id, check_date, points) VALUES($1,$2,$3)`,
+        [sid, today, points],
+      );
+      await this.pool.query(
+        `INSERT INTO point_ledger(student_id, delta, reason) VALUES($1,$2,$3)`,
+        [sid, points, `每日签到（连续${streak}天）`],
+      );
+      const total = await this.getPoints(sid);
+      return { ok: true, points, totalPoints: total };
+    } catch (e: any) {
+      if (e?.code === "23505") return { ok: false, error: "今天已经签到过了" };
+      throw e;
+    }
+  }
+
+  async getPoints(sid: number): Promise<number> {
+    await this.ensure();
+    const r = await this.pool.query(
+      `SELECT COALESCE(SUM(delta),0)::int AS total FROM point_ledger WHERE student_id=$1`, [sid],
+    );
+    return num(r.rows[0].total);
+  }
+
+  async getPointHistory(sid: number, limit = 30): Promise<any[]> {
+    await this.ensure();
+    const r = await this.pool.query(
+      `SELECT delta, reason, created_at FROM point_ledger WHERE student_id=$1 ORDER BY created_at DESC LIMIT $2`,
+      [sid, limit],
+    );
+    return r.rows.map((row) => ({
+      delta: num(row.delta), reason: str(row.reason),
+      createdAt: new Date(row.created_at).toISOString(),
+    }));
+  }
+
+  async addPoints(sid: number, delta: number, reason: string): Promise<void> {
+    await this.ensure();
+    await this.pool.query(
+      `INSERT INTO point_ledger(student_id, delta, reason) VALUES($1,$2,$3)`,
+      [sid, delta, reason],
+    );
+  }
+
+  async getCheckInCalendar(sid: number, days = 30): Promise<string[]> {
+    await this.ensure();
+    const r = await this.pool.query(
+      `SELECT to_char(check_date, 'YYYY-MM-DD') AS d FROM check_ins
+       WHERE student_id=$1 AND check_date >= now() - interval '${days} days'
+       ORDER BY check_date DESC`, [sid],
+    );
+    return r.rows.map((row) => str(row.d));
+  }
+
+  /* ---------- 礼品兑换 ---------- */
+  async listGifts(): Promise<any[]> {
+    await this.ensure();
+    const r = await this.pool.query(
+      `SELECT id, name, description, points_required, stock, icon, active FROM gifts WHERE active=true ORDER BY points_required ASC`,
+    );
+    return r.rows.map((row) => ({
+      id: num(row.id), name: str(row.name), description: str(row.description),
+      pointsRequired: num(row.points_required), stock: num(row.stock),
+      icon: str(row.icon) || "gift", active: !!row.active,
+    }));
+  }
+
+  async redeemGift(sid: number, giftId: number): Promise<{ ok: boolean; error?: string }> {
+    await this.ensure();
+    const g = await this.pool.query(`SELECT name, points_required, stock FROM gifts WHERE id=$1 AND active=true`, [giftId]);
+    if (!g.rows.length) return { ok: false, error: "礼品不存在或已下架" };
+    const gift = g.rows[0];
+    const cost = num(gift.points_required);
+    const total = await this.getPoints(sid);
+    if (total < cost) return { ok: false, error: `积分不足，还需要 ${cost - total} 积分` };
+    if (num(gift.stock) >= 0 && num(gift.stock) === 0) return { ok: false, error: "库存不足" };
+    await this.pool.query("BEGIN");
+    try {
+      await this.pool.query(
+        `INSERT INTO point_ledger(student_id, delta, reason) VALUES($1,$2,$3)`,
+        [sid, -cost, `兑换礼品：${str(gift.name)}`],
+      );
+      await this.pool.query(
+        `INSERT INTO gift_redemptions(student_id, gift_id, gift_name, points_cost, status) VALUES($1,$2,$3,$4,'pending')`,
+        [sid, giftId, str(gift.name), cost],
+      );
+      if (num(gift.stock) >= 0) {
+        await this.pool.query(`UPDATE gifts SET stock=stock-1 WHERE id=$1`, [giftId]);
+      }
+      await this.pool.query("COMMIT");
+      return { ok: true };
+    } catch (e) {
+      await this.pool.query("ROLLBACK");
+      throw e;
+    }
+  }
+
+  async getRedemptions(sid: number): Promise<any[]> {
+    await this.ensure();
+    const r = await this.pool.query(
+      `SELECT gift_name, points_cost, status, created_at FROM gift_redemptions WHERE student_id=$1 ORDER BY created_at DESC LIMIT 20`,
+      [sid],
+    );
+    return r.rows.map((row) => ({
+      giftName: str(row.gift_name), pointsCost: num(row.points_cost),
+      status: str(row.status), createdAt: new Date(row.created_at).toISOString(),
+    }));
+  }
+
   /* ---------- 提交记录 / 数据统计 ---------- */
   async addRecord(rec: {
     student_id: number;
@@ -1873,6 +2196,11 @@ class Store {
          updated_at=now()`,
       [rec.student_id, rec.is_correct ? 1 : 0],
     );
+    // 答对奖励积分：编程题10分，选择/判断题3分
+    if (rec.is_correct) {
+      const pts = rec.type === "program" ? 10 : 3;
+      await this.addPoints(rec.student_id, pts, `答对${rec.type === "program" ? "编程" : "选择"}题`);
+    }
   }
 
   async recordsByStudent(studentId: number): Promise<any[]> {
