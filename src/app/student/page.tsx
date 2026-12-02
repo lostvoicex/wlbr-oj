@@ -807,11 +807,174 @@ function RewardsTab() {
 }
 
 /* =================== 学习资源 =================== */
+function ChapterReader({ chapter, onBack }: { chapter: any; onBack: () => void }) {
+  const [quizAnswer, setQuizAnswer] = useState<number | null>(null);
+
+  return (
+    <div className="space-y-4">
+      <button
+        onClick={onBack}
+        className="flex items-center gap-1 text-sm font-medium text-indigo-500 hover:text-indigo-600"
+      >
+        ← 返回章节列表
+      </button>
+
+      <div className="rounded-2xl bg-white p-6 shadow-sm">
+        <h3 className="text-lg font-bold text-slate-800">{chapter.title}</h3>
+        <div className="mt-2 flex items-center gap-2 rounded-lg bg-indigo-50 px-3 py-2">
+          <span className="text-sm">🎯</span>
+          <p className="text-sm text-indigo-600">{chapter.goal}</p>
+        </div>
+
+        {/* 正文 */}
+        <div className="mt-4 space-y-3">
+          {chapter.content.map((p: string, i: number) => (
+            <p key={i} className="text-sm leading-7 text-slate-600">{p}</p>
+          ))}
+        </div>
+
+        {/* 代码示例 */}
+        {chapter.code && (
+          <div className="mt-4">
+            <p className="mb-2 text-sm font-bold text-slate-700">💻 代码示例 ({chapter.code.lang})</p>
+            <pre className="overflow-x-auto rounded-xl bg-slate-900 p-4">
+              <code className="text-xs leading-6 text-slate-100">
+                {chapter.code.lines.join("\n")}
+              </code>
+            </pre>
+            <div className="mt-2 rounded-lg bg-blue-50 p-3">
+              <p className="text-xs leading-5 text-slate-600">{chapter.code.explain}</p>
+            </div>
+          </div>
+        )}
+
+        {/* 动手试试 */}
+        {chapter.tryIt && (
+          <div className="mt-4 rounded-xl bg-emerald-50/60 p-4">
+            <p className="mb-1 text-sm font-bold text-emerald-600">✏️ 动手试试</p>
+            <p className="text-sm leading-5 text-slate-600">{chapter.tryIt}</p>
+          </div>
+        )}
+
+        {/* 练习题 */}
+        {chapter.quiz && (
+          <div className="mt-4 rounded-xl border border-slate-100 p-4">
+            <p className="mb-3 text-sm font-bold text-slate-700">🧩 小测验</p>
+            <p className="mb-3 text-sm text-slate-600">{chapter.quiz.q}</p>
+            <div className="space-y-2">
+              {chapter.quiz.options.map((opt: string, i: number) => {
+                const isCorrect = i === chapter.quiz.answer;
+                const isChosen = quizAnswer === i;
+                let style = "border-slate-100 hover:border-indigo-200";
+                if (quizAnswer !== null) {
+                  if (isCorrect) style = "border-green-300 bg-green-50";
+                  else if (isChosen) style = "border-red-300 bg-red-50";
+                  else style = "border-slate-50 opacity-50";
+                }
+                return (
+                  <button
+                    key={i}
+                    disabled={quizAnswer !== null}
+                    onClick={() => setQuizAnswer(i)}
+                    className={`flex w-full items-center gap-2 rounded-lg border px-3 py-2 text-left text-sm transition ${style}`}
+                  >
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-current text-xs">
+                      {String.fromCharCode(65 + i)}
+                    </span>
+                    <span className="text-slate-600">{opt}</span>
+                    {quizAnswer !== null && isCorrect && <span className="ml-auto text-green-600">✓</span>}
+                    {quizAnswer !== null && isChosen && !isCorrect && <span className="ml-auto text-red-500">✗</span>}
+                  </button>
+                );
+              })}
+            </div>
+            {quizAnswer !== null && (
+              <div className="mt-3 rounded-lg bg-slate-50 p-3">
+                <p className="text-xs font-bold text-slate-500">
+                  {quizAnswer === chapter.quiz.answer ? "答对了！太棒了！🎉" : "没关系，看看解析～"}
+                </p>
+                <p className="mt-1 text-xs leading-5 text-slate-500">{chapter.quiz.explain}</p>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function BookReader({ book, onBack }: { book: any; onBack: () => void }) {
+  const [chapterIdx, setChapterIdx] = useState<number | null>(null);
+
+  if (chapterIdx !== null) {
+    return <ChapterReader chapter={book.chapters[chapterIdx]} onBack={() => setChapterIdx(null)} />;
+  }
+
+  return (
+    <div className="space-y-4">
+      <button
+        onClick={onBack}
+        className="flex items-center gap-1 text-sm font-medium text-indigo-500 hover:text-indigo-600"
+      >
+        ← 返回书籍列表
+      </button>
+
+      <div className="rounded-2xl bg-white p-6 shadow-sm">
+        <div className="flex items-start gap-2">
+          <div className="min-w-0 flex-1">
+            <h3 className="text-lg font-bold text-slate-800">{book.title}</h3>
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <span className="text-xs text-amber-500">{book.difficulty}</span>
+              <span className="text-xs text-slate-400">作者：{book.author}</span>
+              <span className="text-xs text-slate-400">适合：{book.ageRange}</span>
+            </div>
+            <p className="mt-2 text-sm text-slate-500">{book.desc}</p>
+          </div>
+        </div>
+
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <div className="rounded-lg bg-emerald-50/60 p-3">
+            <p className="mb-1 text-xs font-bold text-emerald-600">💡 推荐理由</p>
+            <p className="text-xs leading-5 text-slate-600">{book.why}</p>
+          </div>
+          <div className="rounded-lg bg-amber-50/60 p-3">
+            <p className="mb-1 text-xs font-bold text-amber-600">✏️ 阅读建议</p>
+            <p className="text-xs leading-5 text-slate-600">{book.tip}</p>
+          </div>
+        </div>
+      </div>
+
+      <div className="rounded-2xl bg-white p-5 shadow-sm">
+        <h4 className="mb-3 font-bold text-slate-700">📚 章节列表（共 {book.chapters.length} 章）</h4>
+        <p className="mb-3 text-xs text-slate-400">点击任意章节即可开始阅读完整内容</p>
+        <div className="space-y-2">
+          {book.chapters.map((ch: any, i: number) => (
+            <button
+              key={i}
+              onClick={() => setChapterIdx(i)}
+              className="flex w-full items-center gap-3 rounded-xl border border-slate-100 p-3 text-left transition hover:border-indigo-200 hover:shadow-sm"
+            >
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-sm font-bold text-indigo-500">
+                {i + 1}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="font-medium text-slate-700">{ch.title}</p>
+                <p className="text-xs text-slate-400">🎯 {ch.goal}</p>
+              </div>
+              <span className="shrink-0 text-slate-300">→</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ResourcesTab() {
   const [data, setData] = useState<any>(null);
   const [err, setErr] = useState("");
   const [retry, setRetry] = useState(0);
-  const [expanded, setExpanded] = useState<string | null>(null);
+  const [selectedBook, setSelectedBook] = useState<any>(null);
 
   useEffect(() => {
     setErr("");
@@ -823,65 +986,38 @@ function ResourcesTab() {
   if (err) return <FetchError message={err} onRetry={() => setRetry((r) => r + 1)} />;
   if (!data) return <p className="py-8 text-center text-slate-400">加载中…</p>;
 
+  if (selectedBook) {
+    return <BookReader book={selectedBook} onBack={() => setSelectedBook(null)} />;
+  }
+
   return (
     <section className="space-y-4">
       {/* 书籍推荐 */}
       <div className="rounded-2xl bg-white p-5 shadow-sm">
         <h3 className="mb-1 font-bold text-slate-700">📖 编程书籍推荐</h3>
-        <p className="mb-4 text-xs text-slate-400">点击书籍卡片可展开查看章节目录、推荐理由和阅读建议</p>
+        <p className="mb-4 text-xs text-slate-400">点击书籍卡片即可阅读完整章节内容</p>
         <div className="space-y-5">
           {data.books.map((cat: any) => (
             <div key={cat.level}>
               <p className="mb-2 text-sm font-bold text-indigo-500">{cat.level}</p>
               <div className="grid gap-2 sm:grid-cols-2">
-                {cat.items.map((b: any) => {
-                  const key = b.title;
-                  const isOpen = expanded === key;
-                  return (
-                    <div key={key} className={`rounded-xl border transition ${isOpen ? "border-indigo-300 shadow-md" : "border-slate-100"}`}>
-                      <button
-                        onClick={() => setExpanded(isOpen ? null : key)}
-                        className="flex w-full items-start gap-2 p-3 text-left"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
-                            <p className="font-bold text-slate-700">{b.title}</p>
-                            <span className="shrink-0 text-xs text-amber-500">{b.difficulty}</span>
-                          </div>
-                          <p className="text-xs text-slate-400">作者：{b.author} · 适合：{b.ageRange}</p>
-                          <p className="mt-1 text-sm text-slate-500">{b.desc}</p>
-                        </div>
-                        <span className={`shrink-0 text-slate-300 transition-transform ${isOpen ? "rotate-180" : ""}`}>▼</span>
-                      </button>
-                      {isOpen && (
-                        <div className="space-y-3 border-t border-slate-50 px-3 pb-4 pt-3">
-                          {/* 章节目录 */}
-                          <div>
-                            <p className="mb-1.5 text-xs font-bold text-indigo-400">📚 章节目录</p>
-                            <ul className="space-y-1">
-                              {b.chapters.map((ch: string, i: number) => (
-                                <li key={i} className="flex gap-2 text-xs text-slate-500">
-                                  <span className="text-slate-300">{i + 1}.</span>
-                                  <span>{ch}</span>
-                                </li>
-                              ))}
-                            </ul>
-                          </div>
-                          {/* 推荐理由 */}
-                          <div className="rounded-lg bg-emerald-50/60 p-3">
-                            <p className="mb-1 text-xs font-bold text-emerald-600">💡 推荐理由</p>
-                            <p className="text-xs leading-5 text-slate-600">{b.why}</p>
-                          </div>
-                          {/* 阅读建议 */}
-                          <div className="rounded-lg bg-amber-50/60 p-3">
-                            <p className="mb-1 text-xs font-bold text-amber-600">✏️ 阅读建议</p>
-                            <p className="text-xs leading-5 text-slate-600">{b.tip}</p>
-                          </div>
-                        </div>
-                      )}
+                {cat.items.map((b: any) => (
+                  <button
+                    key={b.title}
+                    onClick={() => setSelectedBook(b)}
+                    className="flex w-full items-start gap-2 rounded-xl border border-slate-100 p-3 text-left transition hover:border-indigo-200 hover:shadow-sm"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <p className="font-bold text-slate-700">{b.title}</p>
+                        <span className="shrink-0 text-xs text-amber-500">{b.difficulty}</span>
+                      </div>
+                      <p className="text-xs text-slate-400">作者：{b.author} · 适合：{b.ageRange}</p>
+                      <p className="mt-1 text-sm text-slate-500">{b.desc}</p>
+                      <p className="mt-1 text-xs text-indigo-400">共 {b.chapters.length} 章 → 点击阅读</p>
                     </div>
-                  );
-                })}
+                  </button>
+                ))}
               </div>
             </div>
           ))}
