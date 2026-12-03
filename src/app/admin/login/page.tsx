@@ -5,6 +5,17 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BrandLogoFull, BRAND_NAME } from "@/components/brand";
 import { api } from "@/lib/client";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 
 export default function AdminLoginPage() {
   const router = useRouter();
@@ -39,56 +50,69 @@ export default function AdminLoginPage() {
   }
 
   return (
-    <div className="min-h-screen bg-card-background flex flex-col items-center justify-center p-6">
-      <Link href="/" className="absolute top-5 left-5 text-sm text-gray-500 hover:text-gray-700">
+    <div className="flex min-h-screen flex-col items-center justify-center bg-background px-4 sm:px-6 lg:px-8">
+      <Link href="/" className="absolute top-5 left-5 text-sm text-muted-foreground hover:text-foreground">
         ← 返回学生端
       </Link>
-      <div className="w-full max-w-sm">
-        <div className="flex flex-col items-center mb-8">
-          <BrandLogoFull height={64} />
-          <h1 className="mt-4 text-2xl font-extrabold text-gray-800">{BRAND_NAME}</h1>
-          <p className="text-sm text-gray-500 mt-1">管理员登录 · 教师账号管理平台</p>
-        </div>
-
-        <div className="bg-background rounded-card border shadow-sm p-6 space-y-4">
-          <div>
-            <label className="text-sm font-medium text-gray-700">管理员用户名</label>
-            <input
+      <BrandLogoFull height={48} className="mb-8" />
+      <Card className="w-full max-w-md rounded-2xl shadow-lg border border-border/50">
+        <CardHeader className="text-center">
+          <CardTitle className="text-2xl font-bold text-foreground">{BRAND_NAME}</CardTitle>
+          <CardDescription className="text-muted-foreground">管理员登录 · 教师账号管理平台</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="space-y-2">
+            <Label htmlFor="admin-username" className="text-sm font-medium text-foreground">
+              管理员用户名
+            </Label>
+            <Input
+              id="admin-username"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               placeholder="admin"
               autoComplete="username"
-              className="mt-1 w-full rounded-full border bg-white px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#3b82f6]"
+              className="text-sm"
             />
           </div>
-          <div>
-            <label className="text-sm font-medium text-gray-700">密码</label>
-            <input
+          <div className="space-y-2">
+            <Label htmlFor="admin-password" className="text-sm font-medium text-foreground">
+              密码
+            </Label>
+            <Input
+              id="admin-password"
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••"
               autoComplete="current-password"
               onKeyDown={(e) => e.key === "Enter" && login()}
-              className="mt-1 w-full rounded-full border bg-white px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-[#3b82f6]"
+              className="text-sm"
             />
           </div>
 
-          {error && <p className="text-sm text-red-600 bg-red-50 rounded-xl px-3 py-2">{error}</p>}
+          {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
 
-          <button
+          <Button
             onClick={login}
             disabled={loading}
-            className="w-full py-3 rounded-full font-bold text-white bg-[#3b82f6] hover:bg-[#2563eb] transition disabled:opacity-60 disabled:pointer-events-none"
+            className="w-full py-3 text-lg font-semibold rounded-xl bg-primary text-primary-foreground hover:bg-primary/90"
           >
             {loading ? "登录中…" : "登录"}
-          </button>
+          </Button>
 
-          <p className="text-xs text-gray-400 text-center">
+          <p className="text-xs text-muted-foreground text-center">
             初始账号：admin / admin123（登录后请尽快修改）
           </p>
-        </div>
-      </div>
+        </CardContent>
+        <CardFooter className="flex flex-col gap-2 text-center">
+          <Button variant="link" size="sm" onClick={() => router.push("/")} className="text-sky-500 hover:text-sky-600">
+            学生入口
+          </Button>
+          <Button variant="link" size="sm" onClick={() => router.push("/teacher/login")} className="text-slate-500 hover:text-slate-600">
+            我是老师
+          </Button>
+        </CardFooter>
+      </Card>
     </div>
   );
 }

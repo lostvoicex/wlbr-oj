@@ -4,8 +4,18 @@ import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { saveStudent, loadStudent } from "@/lib/session";
 import { api } from "@/lib/client";
-import { FetchError } from "@/components/error-boundary";
 import { BrandLogoFull, BRAND_NAME } from "@/components/brand";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 
 interface Row {
   id: number;
@@ -21,9 +31,8 @@ export default function LoginPage() {
   const [studentId, setStudentId] = useState<number | null>(null);
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
   const [lookupErr, setLookupErr] = useState("");
-  const [retryTick, setRetryTick] = useState(0);
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     if (loadStudent()) {
@@ -62,7 +71,7 @@ export default function LoginPage() {
     }
   }
 
-  async function login() {
+  async function handleLogin() {
     setError("");
     if (studentId === null || !classInfo) {
       setError("先选一个名字吧～");
@@ -70,7 +79,12 @@ export default function LoginPage() {
     }
     setLoading(true);
     try {
-      const d = await api<{ ok: boolean; error?: string; token?: string; student?: any }>(
+      const d = await api<{
+        ok: boolean;
+        error?: string;
+        token?: string;
+        student?: any;
+      }>(
         "/api/auth/student-login",
         {
           method: "POST",
@@ -98,144 +112,139 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="page-bg flex min-h-screen flex-col items-center justify-center px-4 py-10">
-      <div className="mb-8 text-center">
-        <div className="mb-3 flex justify-center">
-          <BrandLogoFull height={72} />
-        </div>
-        <h1 className="text-3xl font-black text-slate-800 md:text-4xl">
-          {BRAND_NAME}
-        </h1>
-        <p className="mt-2 text-slate-500">输入班级码，找到你的名字一起闯关刷题吧！</p>
-      </div>
-
-      <div className="w-full max-w-2xl rounded-3xl bg-white/95 p-6 shadow-xl backdrop-blur md:p-8">
-        {step === "code" ? (
-          <>
-            <label className="mb-2 block text-sm font-bold text-slate-600">
-              ① 输入老师给的 6 位班级码
-            </label>
-            <input
-              autoFocus
-              value={code}
-              onChange={(e) =>
-                setCode(e.target.value.replace(/\D/g, "").slice(0, 6))
-              }
-              onKeyDown={(e) => e.key === "Enter" && lookupClass()}
-              placeholder="例如 481209"
-              inputMode="numeric"
-              className="mb-2 w-full rounded-xl border-2 border-slate-200 px-4 py-3 text-center text-2xl font-black tracking-[0.4em] text-slate-700 outline-none focus:border-indigo-400"
-            />
-
-            {lookupErr && (
-              <p className="mb-2 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-600">
-                {lookupErr}
-              </p>
-            )}
-            {error && (
-              <p className="mb-2 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-600">
-                {error}
-              </p>
-            )}
-
-            <button
-              onClick={lookupClass}
-              disabled={loading}
-              className="mt-2 w-full rounded-2xl bg-gradient-to-r from-indigo-500 to-violet-500 py-3.5 text-lg font-black text-white shadow-lg transition hover:opacity-90 disabled:opacity-40"
-            >
-              {loading ? "查找中…" : "下一步 🔍"}
-            </button>
-            <p className="mt-3 text-center text-xs text-slate-400">
-              班级码问你的老师要哦
-            </p>
-          </>
-        ) : (
-          <>
-            <button
-              onClick={() => setStep("code")}
-              className="mb-3 text-sm font-bold text-indigo-500 hover:text-indigo-600"
-            >
-              ← 换一个班级码
-            </button>
-            <p className="mb-3 rounded-xl bg-indigo-50 px-3 py-2 text-sm font-bold text-indigo-600">
-              {classInfo?.name}
-            </p>
-
-            <label className="mb-2 block text-sm font-bold text-slate-600">
-              ② 点一下，找到你的名字
-            </label>
-            <div className="mb-5 grid grid-cols-3 gap-2 sm:grid-cols-4">
-              {students.map((s) => (
-                <button
-                  key={s.id}
-                  onClick={() => setStudentId(s.id)}
-                  className={`rounded-xl px-2 py-2.5 text-sm font-bold transition ${
-                    studentId === s.id
-                      ? "bg-amber-400 text-white shadow ring-2 ring-amber-200"
-                      : "bg-slate-50 text-slate-700 hover:bg-amber-50"
-                  }`}
-                >
-                  {s.name}
-                </button>
-              ))}
-              {students.length === 0 && (
-                <p className="col-span-full text-sm text-slate-400">
-                  这个班级还没有学生，请联系老师添加～
-                </p>
+    <div className="flex min-h-screen flex-col items-center justify-center bg-background px-4 sm:px-6 lg:px-8">
+      <BrandLogoFull height={48} className="mb-8" />
+      <Card className="w-full max-w-md rounded-2xl shadow-lg border border-border/50">
+        <CardHeader className="text-center">
+          <CardTitle className="text-2xl font-bold text-foreground">
+            欢迎来到 {BRAND_NAME}
+          </CardTitle>
+          <CardDescription className="text-muted-foreground">
+            输入班级码，找到你的名字一起闯关刷题吧！
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {step === "code" ? (
+            <div className="space-y-3">
+              <Label htmlFor="class-code" className="text-sm font-medium text-foreground">
+                ① 输入老师给的 6 位班级码
+              </Label>
+              <Input
+                id="class-code"
+                type="tel"
+                inputMode="numeric"
+                maxLength={6}
+                value={code}
+                onChange={(e) =>
+                  setCode(e.target.value.replace(/\D/g, "").slice(0, 6))
+                }
+                onKeyDown={(e) => e.key === "Enter" && lookupClass()}
+                placeholder="例如 481209"
+                className="text-center text-xl font-black tracking-[0.4em]"
+              />
+              {lookupErr && (
+                <p className="text-sm text-destructive">{lookupErr}</p>
               )}
-            </div>
-
-            <label className="mb-2 block text-sm font-bold text-slate-600">
-              ③ 输入你的密码
-            </label>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && login()}
-              placeholder="请输入密码（老师会告诉你）"
-              className="mb-2 w-full rounded-xl border-2 border-slate-200 px-4 py-3 text-base outline-none focus:border-indigo-400"
-            />
-
-            {error && (
-              <p className="mb-2 rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-600">
-                {error}
+              {error && <p className="text-sm text-destructive">{error}</p>}
+              <Button
+                onClick={lookupClass}
+                disabled={loading}
+                className="w-full py-3 text-lg font-semibold rounded-xl"
+              >
+                {loading ? "查找中…" : "下一步 🔍"}
+              </Button>
+              <p className="text-xs text-muted-foreground text-center">
+                班级码问你的老师要哦
               </p>
-            )}
-
-            <button
-              onClick={login}
-              disabled={loading || studentId === null}
-              className="mt-2 w-full rounded-2xl bg-gradient-to-r from-indigo-500 to-violet-500 py-3.5 text-lg font-black text-white shadow-lg transition hover:opacity-90 disabled:opacity-40"
-            >
-              {loading ? "登录中…" : "进入闯关 🎮"}
-            </button>
-          </>
-        )}
-
-        <div className="mt-5 flex flex-wrap items-center justify-center gap-4 border-t border-slate-100 pt-4">
-          <button
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <Button
+                variant="outline"
+                onClick={() => setStep("code")}
+                className="w-full text-sm text-indigo-600 hover:text-indigo-700"
+              >
+                ← 换一个班级码
+              </Button>
+              <div>
+                <p className="text-sm font-medium text-foreground">
+                  {classInfo?.name}
+                </p>
+                <Label className="text-sm font-medium text-foreground mb-2 block">
+                  ② 点一下，找到你的名字
+                </Label>
+                <div className="grid grid-cols-3 gap-2">
+                  {students.map((s) => (
+                    <Button
+                      key={s.id}
+                      variant={studentId === s.id ? "default" : "outline"}
+                      onClick={() => setStudentId(s.id)}
+                      className={`rounded-xl px-3 py-2.5 text-sm font-bold transition ${
+                        studentId === s.id
+                          ? "bg-amber-400 text-white shadow ring-2 ring-amber-200"
+                          : "bg-muted text-foreground hover:bg-muted/80"
+                      }`}
+                    >
+                      {s.name}
+                    </Button>
+                  ))}
+                  {students.length === 0 && (
+                    <p className="col-span-3 text-sm text-muted-foreground text-center">
+                      这个班级还没有学生，请联系老师添加～
+                    </p>
+                  )}
+                </div>
+              </div>
+              <Label htmlFor="password" className="text-sm font-medium text-foreground">
+                ③ 输入你的密码
+              </Label>
+              <Input
+                id="password"
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && handleLogin()}
+                placeholder="请输入密码（老师会告诉你）"
+                className="text-base"
+              />
+              {error && <p className="text-sm text-destructive">{error}</p>}
+              <Button
+                onClick={handleLogin}
+                disabled={loading}
+                className="w-full py-3 text-lg font-semibold rounded-xl bg-primary text-primary-foreground hover:bg-primary/90"
+              >
+                {loading ? "登录中…" : "进入闯关 🎮"}
+              </Button>
+            </div>
+          )}
+        </CardContent>
+        <CardFooter className="flex flex-col gap-2 text-center">
+          <Button
+            variant="link"
+            size="sm"
             onClick={() => router.push("/parent")}
-            className="text-sm font-bold text-sky-500 hover:text-sky-600"
+            className="text-sky-500 hover:text-sky-600"
           >
             家长查看学习报告
-          </button>
-          <span className="text-slate-300">·</span>
-          <button
+          </Button>
+          <Button
+            variant="link"
+            size="sm"
             onClick={() => router.push("/teacher/login")}
-            className="text-sm text-slate-400 hover:text-slate-600"
+            className="text-slate-500 hover:text-slate-600"
           >
             我是老师
-          </button>
-          <span className="text-slate-300">·</span>
-          <button
+          </Button>
+          <Button
+            variant="link"
+            size="sm"
             onClick={() => router.push("/admin/login")}
-            className="text-sm text-slate-400 hover:text-slate-600"
+            className="text-slate-400 hover:text-slate-600"
           >
             我是管理员
-          </button>
-        </div>
-      </div>
-    </main>
+          </Button>
+        </CardFooter>
+      </Card>
+    </div>
   );
 }
