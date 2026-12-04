@@ -57,19 +57,19 @@ const TYPE_LABEL: Record<string, string> = {
 };
 
 const TYPE_BADGE: Record<string, { bg: string; text: string }> = {
-  choice: { bg: "bg-sky-100", text: "text-sky-600" },
-  multi: { bg: "bg-cyan-100", text: "text-cyan-700" },
-  judge: { bg: "bg-emerald-100", text: "text-emerald-600" },
-  program: { bg: "bg-violet-100", text: "text-violet-600" },
+  choice: { bg: "bg-brand-100", text: "text-brand-700" },
+  multi: { bg: "bg-brand-100", text: "text-brand-700" },
+  judge: { bg: "bg-brand-100", text: "text-brand-700" },
+  program: { bg: "bg-brand-100", text: "text-brand-700" },
 };
 
 const DIFF_BADGE: Record<number, { bg: string; text: string; label: string }> = {
-  0: { bg: "bg-slate-100", text: "text-slate-600", label: "全部" },
-  1: { bg: "bg-green-100", text: "text-green-600", label: DIFF_LABELS[1] },
-  2: { bg: "bg-blue-100", text: "text-blue-600", label: DIFF_LABELS[2] },
-  3: { bg: "bg-amber-100", text: "text-amber-600", label: DIFF_LABELS[3] },
-  4: { bg: "bg-orange-100", text: "text-orange-600", label: DIFF_LABELS[4] },
-  5: { bg: "bg-red-100", text: "text-red-600", label: DIFF_LABELS[5] },
+  0: { bg: "bg-brand-50", text: "text-brand-700", label: "全部" },
+  1: { bg: "bg-brand-100", text: "text-brand-700", label: DIFF_LABELS[1] },
+  2: { bg: "bg-amber-100", text: "text-amber-700", label: DIFF_LABELS[2] },
+  3: { bg: "bg-orange-100", text: "text-orange-700", label: DIFF_LABELS[3] },
+  4: { bg: "bg-orange-100", text: "text-orange-700", label: DIFF_LABELS[4] },
+  5: { bg: "bg-amber-100", text: "text-amber-700", label: DIFF_LABELS[5] },
 };
 
 const TABS = [
@@ -97,7 +97,7 @@ export default function StudentDashboard() {
     knowledgePoint: "all",
     language: "all",
   });
-  const [known, setKnown] = useState<string[]>([]);
+  const [known, setKnown] = useState<string[]>(["全部知识点"]);
   const [fetchErr, setFetchErr] = useState("");
   const [showPwd, setShowPwd] = useState(false);
   const [retryTick, setRetryTick] = useState(0);
@@ -121,7 +121,7 @@ export default function StudentDashboard() {
         );
         setQuestions(d.questions || []);
         const k = d.questions?.map((q: QItem) => q.knowledge_point) || [];
-        setKnown(Array.from(new Set(k)));
+        setKnown(["全部知识点", ...Array.from(new Set(k))]);
       } catch (e: any) {
         setQuestions([]);
         setFetchErr(e?.message || "网络开小差啦，点我重试");
@@ -278,7 +278,7 @@ export default function StudentDashboard() {
                       const status = a.overdue
                         ? { txt: "已截止", cls: "bg-destructive/10 text-destructive" }
                         : doneAll
-                          ? { txt: "已完成", cls: "bg-green-100 text-green-600" }
+                          ? { txt: "已完成", cls: "bg-brand-100 text-brand-600" }
                           : a.done > 0
                             ? { txt: "进行中", cls: "bg-amber-100 text-amber-600" }
                             : { txt: "未开始", cls: "bg-muted text-muted-foreground" };
@@ -368,9 +368,8 @@ export default function StudentDashboard() {
                       <SelectValue placeholder="全部知识点" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="all">全部知识点</SelectItem>
                       {known.map((k) => (
-                        <SelectItem key={k} value={k}>{k}</SelectItem>
+                        <SelectItem key={k} value={k === "全部知识点" ? "all" : k}>{k}</SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
@@ -414,7 +413,7 @@ export default function StudentDashboard() {
                           {TYPE_LABEL[q.type]}
                         </Badge>
                         {q.solved ? (
-                          <Badge variant="secondary" className="bg-green-100 text-green-600">
+                          <Badge variant="secondary" className="bg-brand-100 text-brand-600">
                             ✅ 已通关
                           </Badge>
                         ) : (
@@ -459,7 +458,7 @@ export default function StudentDashboard() {
                           <TableCell className="py-2.5 pr-4 text-muted-foreground">{r.knowledge_point}</TableCell>
                           <TableCell className="py-2.5 pr-4 text-muted-foreground">{r.typeLabel}</TableCell>
                           <TableCell className="py-2.5 pr-4">
-                            <Badge variant="secondary" className={r.isCorrect ? "bg-green-100 text-green-600" : "bg-rose-100 text-rose-600"}>
+                            <Badge variant="secondary" className={r.isCorrect ? "bg-brand-100 text-brand-600" : "bg-amber-100 text-amber-600"}>
                               {r.isCorrect ? "✅ " : "❌ "}{r.longResult}
                             </Badge>
                           </TableCell>
@@ -483,7 +482,7 @@ export default function StudentDashboard() {
           <TabsContent value="stats" className="space-y-4">
             <div className="grid gap-4 md:grid-cols-3">
               <StatCard label="已做题目" value={st.total} color="text-primary" icon="📝" />
-              <StatCard label="答对题目" value={st.correct} color="text-green-500" icon="✅" />
+              <StatCard label="答对题目" value={st.correct} color="text-brand-600" icon="✅" />
               <StatCard label="正确率" value={`${st.accuracy}%`} color="text-amber-500" icon="📊" />
             </div>
             <div className="grid gap-4 md:grid-cols-2">
@@ -595,7 +594,7 @@ function WrongQuestionsTab() {
     <section className="space-y-4">
       <div className="flex items-center gap-2">
         <h2 className="text-lg font-bold text-foreground">❌ 错题本</h2>
-        <Badge variant="secondary" className="bg-rose-100 text-rose-600">
+        <Badge variant="secondary" className="bg-amber-100 text-amber-600">
           共 {data.total} 题
         </Badge>
       </div>
@@ -612,7 +611,7 @@ function WrongQuestionsTab() {
               {groups[kp].map((q: any) => (
                 <Card key={q.questionId} className="p-3">
                   <div className="flex items-center gap-3">
-                    <Badge variant="secondary" className={q.type === "program" ? "bg-emerald-100 text-emerald-600" : q.type === "multi" ? "bg-cyan-100 text-cyan-600" : q.type === "judge" ? "bg-purple-100 text-purple-600" : "bg-blue-100 text-blue-600"}>
+                    <Badge variant="secondary" className={q.type === "program" ? "bg-brand-100 text-brand-600" : q.type === "multi" ? "bg-brand-100 text-brand-600" : q.type === "judge" ? "bg-brand-100 text-brand-600" : "bg-brand-100 text-brand-600"}>
                       {q.type === "program" ? "编程" : q.type === "multi" ? "多选" : q.type === "judge" ? "判断" : "单选"}
                     </Badge>
                     <div className="min-w-0 flex-1">
@@ -790,7 +789,7 @@ function RewardsTab() {
               {history.map((h, i) => (
                 <div key={i} className="flex items-center justify-between border-b border-border py-2 text-sm">
                   <span className="text-muted-foreground">{h.reason}</span>
-                  <span className={`font-bold ${h.delta > 0 ? "text-green-500" : "text-rose-500"}`}>
+                  <span className={`font-bold ${h.delta > 0 ? "text-brand-600" : "text-amber-600"}`}>
                     {h.delta > 0 ? "+" : ""}{h.delta}
                   </span>
                 </div>
@@ -845,9 +844,9 @@ function ChapterReader({ chapter, onBack }: { chapter: any; onBack: () => void }
 
           {/* 动手试试 */}
           {chapter.tryIt && (
-            <div className="mt-4 rounded-xl bg-emerald-50/60 p-4">
-              <p className="mb-1 text-sm font-bold text-emerald-600">✏️ 动手试试</p>
-              <p className="text-sm leading-5 text-slate-600">{chapter.tryIt}</p>
+            <div className="mt-4 rounded-xl bg-brand-50/60 p-4">
+              <p className="mb-1 text-sm font-bold text-brand-700">✏️ 动手试试</p>
+              <p className="text-sm leading-5 text-foreground/70">{chapter.tryIt}</p>
             </div>
           )}
 
@@ -862,8 +861,8 @@ function ChapterReader({ chapter, onBack }: { chapter: any; onBack: () => void }
                   const isChosen = quizAnswer === i;
                   let style = "border-border hover:border-primary/50";
                   if (quizAnswer !== null) {
-                    if (isCorrect) style = "border-green-300 bg-green-50";
-                    else if (isChosen) style = "border-rose-300 bg-rose-50";
+                    if (isCorrect) style = "border-brand-300 bg-brand-50";
+                    else if (isChosen) style = "border-amber-300 bg-amber-50";
                     else style = "border-border/50 opacity-50";
                   }
                   return (
@@ -878,8 +877,8 @@ function ChapterReader({ chapter, onBack }: { chapter: any; onBack: () => void }
                         {String.fromCharCode(65 + i)}
                       </span>
                       <span className="text-muted-foreground">{opt}</span>
-                      {quizAnswer !== null && isCorrect && <span className="ml-auto text-green-600">✓</span>}
-                      {quizAnswer !== null && isChosen && !isCorrect && <span className="ml-auto text-rose-500">✗</span>}
+                      {quizAnswer !== null && isCorrect && <span className="ml-auto text-brand-600">✓</span>}
+                      {quizAnswer !== null && isChosen && !isCorrect && <span className="ml-auto text-amber-500">✗</span>}
                     </Button>
                   );
                 })}
@@ -928,9 +927,9 @@ function BookReader({ book, onBack }: { book: any; onBack: () => void }) {
           </div>
 
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
-            <div className="rounded-lg bg-emerald-50/60 p-3">
-              <p className="mb-1 text-xs font-bold text-emerald-600">💡 推荐理由</p>
-              <p className="text-xs leading-5 text-slate-600">{book.why}</p>
+            <div className="rounded-lg bg-brand-50/60 p-3">
+              <p className="mb-1 text-xs font-bold text-brand-700">💡 推荐理由</p>
+              <p className="text-xs leading-5 text-foreground/70">{book.why}</p>
             </div>
             <div className="rounded-lg bg-amber-50/60 p-3">
               <p className="mb-1 text-xs font-bold text-amber-600">✏️ 阅读建议</p>
@@ -1057,7 +1056,7 @@ function ResourcesTab() {
             {data.competitions.map((c: any) => (
               <Card key={c.name} className="p-3">
                 <div className="flex items-center gap-3">
-                  <Badge variant="secondary" className="bg-emerald-100 text-emerald-600">{c.level}</Badge>
+                  <Badge variant="secondary" className="bg-brand-100 text-brand-600">{c.level}</Badge>
                   <div className="min-w-0 flex-1">
                     <p className="font-bold text-foreground">{c.name}</p>
                     <p className="text-xs text-muted-foreground">{c.time} · {c.desc}</p>

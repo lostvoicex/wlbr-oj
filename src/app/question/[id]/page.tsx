@@ -47,13 +47,13 @@ interface Q {
 const CELEB = ["🎉 太棒了！", "🌟 你就是小天才！", "🚀 又闯过一关！", "🌈 好厉害！"];
 
 const JUDGE_STATUS = {
-  AC: { label: "AC ✅ 全部通过", color: "text-green-500", bg: "bg-green-100", border: "border-green-200" },
-  WA: { label: "答案错误 (WA)", color: "text-amber-500", bg: "bg-amber-100", border: "border-amber-200" },
-  TLE: { label: "超出时间 (TLE)", color: "text-orange-500", bg: "bg-orange-100", border: "border-orange-200" },
-  RE: { label: "运行错误 (RE)", color: "text-fuchsia-500", bg: "bg-fuchsia-100", border: "border-fuchsia-200" },
-  CE: { label: "编译错误 (CE)", color: "text-rose-500", bg: "bg-rose-100", border: "border-rose-200" },
-  correct: { label: "正确", color: "text-green-500", bg: "bg-green-100", border: "border-green-200" },
-  wrong: { label: "错误", color: "text-rose-500", bg: "bg-rose-100", border: "border-rose-200" },
+  AC: { label: "AC ✅ 全部通过", color: "text-brand-600", bg: "bg-brand-100", border: "border-brand-200" },
+  WA: { label: "答案错误 (WA)", color: "text-amber-600", bg: "bg-amber-100", border: "border-amber-200" },
+  TLE: { label: "超出时间 (TLE)", color: "text-orange-600", bg: "bg-orange-100", border: "border-orange-200" },
+  RE: { label: "运行错误 (RE)", color: "text-fuchsia-600", bg: "bg-fuchsia-100", border: "border-fuchsia-200" },
+  CE: { label: "编译错误 (CE)", color: "text-brand-600", bg: "bg-brand-100", border: "border-brand-200" },
+  correct: { label: "正确", color: "text-brand-600", bg: "bg-brand-100", border: "border-brand-200" },
+  wrong: { label: "错误", color: "text-amber-600", bg: "bg-amber-100", border: "border-amber-200" },
 };
 
 export default function AnswerPage() {
@@ -353,23 +353,23 @@ export default function AnswerPage() {
                           <Button
                             key={i}
                             variant={correct !== null
-                              ? correctLetters.includes(letter)
-                                ? "default"
-                                : chosen === letter
-                                  ? "destructive"
-                                  : "outline"
-                              : "outline"}
-                            disabled={correct !== null}
-                            onClick={() => submitChoice(letter)}
-                            className={`w-full justify-start gap-3 rounded-xl border-2 px-4 py-3 text-left transition disabled:cursor-default ${
-                              correct !== null
-                                ? correctLetters.includes(letter)
-                                  ? "border-green-400 bg-green-50 text-green-700"
-                                  : chosen === letter
-                                    ? "border-rose-400 bg-rose-50 text-rose-700"
-                                    : "border-border bg-muted/50 text-muted"
-                                : "border-border bg-background hover:border-primary/50"
-                            }`}
+          ? correctLetters.includes(letter)
+            ? "default"
+            : chosen === letter
+              ? "destructive"
+              : "outline"
+          : "outline"}
+        disabled={correct !== null}
+        onClick={() => submitChoice(letter)}
+        className={`w-full justify-start gap-3 rounded-xl border-2 px-4 py-3 text-left transition disabled:cursor-default ${
+          correct !== null
+            ? correctLetters.includes(letter)
+              ? "border-brand-400 bg-brand-50 text-brand-700"
+              : chosen === letter
+                ? "border-amber-400 bg-amber-50 text-amber-700"
+                : "border-border bg-muted/50 text-muted"
+            : "border-border bg-background hover:border-brand/50"
+        }`}
                           >
                             <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 font-black text-primary">
                               {letter}
@@ -382,7 +382,7 @@ export default function AnswerPage() {
                   )}
                   {q.type === "multi" && (
                     <>
-                      <p className="mb-1 rounded-xl bg-cyan-50 px-3 py-2 text-sm font-semibold text-cyan-800">
+                      <p className="mb-1 rounded-xl bg-brand-50 px-3 py-2 text-sm font-semibold text-brand-800">
                         多选题：请勾选所有正确选项，全部选对才得分。
                       </p>
                       {q.options.map((opt, i) => {
@@ -413,13 +413,13 @@ export default function AnswerPage() {
                             className={`w-full justify-start gap-3 rounded-xl border-2 px-4 py-3 text-left transition disabled:cursor-default ${
                               correct !== null
                                 ? isAnswer
-                                  ? "border-green-400 bg-green-50 text-green-700"
+                                  ? "border-brand-400 bg-brand-50 text-brand-700"
                                   : selected
-                                    ? "border-rose-400 bg-rose-50 text-rose-700"
+                                    ? "border-amber-400 bg-amber-50 text-amber-700"
                                     : "border-border bg-muted/50 text-muted"
                                 : selected
-                                  ? "border-primary bg-primary/10 text-primary"
-                                  : "border-border bg-background hover:border-primary/50"
+                                  ? "border-brand bg-brand/10 text-brand"
+                                  : "border-border bg-background hover:border-brand/50"
                             }`}
                           >
                             <span className="flex h-7 w-7 shrink-0 items-center justify-center">
@@ -427,7 +427,7 @@ export default function AnswerPage() {
                                 selected || (correct !== null && isAnswer)
                                   ? "border-primary bg-primary text-primary-foreground"
                                   : selected
-                                    ? "border-rose-400 bg-rose-400 text-white"
+                                    ? "border-brand-400 bg-brand-400 text-white"
                                     : "border-border bg-background"
                               }`}>
                                 {(selected || (correct !== null && isAnswer)) && (
@@ -473,10 +473,10 @@ export default function AnswerPage() {
                             correct !== null
                               ? chosen === v
                                 ? correct
-                                  ? "border-green-400 bg-green-50 text-green-700"
-                                  : "border-rose-400 bg-rose-50 text-rose-700"
+                                  ? "border-brand-400 bg-brand-50 text-brand-700"
+                                  : "border-amber-400 bg-amber-50 text-amber-700"
                                 : "border-border bg-muted/50 text-muted"
-                              : "border-border bg-background hover:border-primary/50"
+                              : "border-border bg-background hover:border-brand/50"
                           }`}
                         >
                           {v === "true" ? "✅ 对" : "❌ 错"}
@@ -520,7 +520,7 @@ export default function AnswerPage() {
                         </div>
                         <div className="rounded-lg bg-muted p-2">
                           <span className="text-xs font-bold text-muted-foreground">输出{i + 1}</span>
-                          <pre className="mt-1 whitespace-pre-wrap text-green-600">{tc.output}</pre>
+                          <pre className="mt-1 whitespace-pre-wrap text-brand-600">{tc.output}</pre>
                         </div>
                       </div>
                     ))}
@@ -584,15 +584,15 @@ export default function AnswerPage() {
                       {runRes.detail && <p className="mb-1 text-amber-300">{runRes.detail}</p>}
                       {runRes.stdout ? (
                         <p>
-                          <span className="text-green-400">输出：</span>
+                          <span className="text-brand-600">输出：</span>
                           {runRes.stdout}
                         </p>
                       ) : (
-                        !runRes.detail && <p className="text-slate-400">（没有输出）</p>
+                        !runRes.detail && <p className="text-muted-foreground">（没有输出）</p>
                       )}
                       {runRes.stderr && (
                         <p>
-                          <span className="text-rose-400">报错：</span>
+                          <span className="text-amber-600">报错：</span>
                           {runRes.stderr}
                         </p>
                       )}
@@ -612,7 +612,7 @@ export default function AnswerPage() {
               <Button
                 onClick={submitCode}
                 disabled={judging}
-                className="w-full rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 py-3.5 text-lg font-black text-white shadow-lg transition hover:opacity-90 disabled:opacity-50"
+                className="w-full rounded-2xl bg-gradient-to-r from-brand-500 to-brand-600 py-3.5 text-lg font-black text-white shadow-lg transition hover:opacity-90 disabled:opacity-50"
               >
                 {judging ? "判题中…请稍候 🤖" : "🚀 提交判题"}
               </Button>
@@ -620,13 +620,13 @@ export default function AnswerPage() {
           )}
 
           {judge && judge.showAnalysis && (
-            <Card className={`${judge.correct ? "border-green-200 bg-green-50" : "border-amber-200 bg-amber-50"}`}>
+            <Card className={`${judge.correct ? "border-brand-200 bg-brand-50" : "border-amber-200 bg-amber-50"}`}>
               <CardContent className="p-4">
                 <p className="font-bold text-foreground">
                   {judge.correct ? celeb + "解析来啦！" : "📖 解析"}
                 </p>
                 {q.type !== "program" && correctKey && (
-                  <p className="mt-2 font-bold text-green-600">
+                  <p className="mt-2 font-bold text-brand-600">
                     正确答案：{q.type === "judge" ? (correctKey === "true" ? "正确" : "错误") : correctKey}
                   </p>
                 )}
@@ -696,7 +696,7 @@ export default function AnswerPage() {
             <Button
               onClick={() => nextId !== null && router.push(`/question/${nextId}?lang=${lang}`)}
               disabled={nextId === null}
-              className={`flex-1 ${judge?.correct ? "bg-green-500 hover:bg-green-600" : "bg-primary hover:bg-primary/90"}`}
+              className={`flex-1 ${judge?.correct ? "bg-brand-500 hover:bg-brand-600" : "bg-primary hover:bg-primary/90"}`}
             >
               下一题 →
             </Button>
@@ -725,10 +725,10 @@ function JudgeResult({ judge }: { judge: any }) {
 }
 
 const DIFF_BADGE: Record<number, { bg: string; text: string; label: string }> = {
-  0: { bg: "bg-slate-100", text: "text-slate-600", label: "全部" },
-  1: { bg: "bg-green-100", text: "text-green-600", label: DIFF_LABELS[1] },
-  2: { bg: "bg-blue-100", text: "text-blue-600", label: DIFF_LABELS[2] },
-  3: { bg: "bg-amber-100", text: "text-amber-600", label: DIFF_LABELS[3] },
-  4: { bg: "bg-orange-100", text: "text-orange-600", label: DIFF_LABELS[4] },
-  5: { bg: "bg-red-100", text: "text-red-600", label: DIFF_LABELS[5] },
+  0: { bg: "bg-brand-50", text: "text-brand-700", label: "全部" },
+  1: { bg: "bg-brand-100", text: "text-brand-700", label: DIFF_LABELS[1] },
+  2: { bg: "bg-amber-100", text: "text-amber-700", label: DIFF_LABELS[2] },
+  3: { bg: "bg-orange-100", text: "text-orange-700", label: DIFF_LABELS[3] },
+  4: { bg: "bg-orange-100", text: "text-orange-700", label: DIFF_LABELS[4] },
+  5: { bg: "bg-rose-100", text: "text-rose-700", label: DIFF_LABELS[5] },
 };
