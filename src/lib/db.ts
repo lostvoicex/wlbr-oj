@@ -286,6 +286,7 @@ const mockRedemptions: Record<number, any[]> = {
 
 const assignmentProgressMap: Record<string, Record<number, boolean>> = {};
 const guidanceMap: Record<string, { level: number; stuck_rounds: number; history: any[] }> = {};
+const teacherMessages: Record<number, string> = {};
 
 export class MockStore {
   // --- Settings ---
@@ -903,11 +904,16 @@ export class MockStore {
   async findStudentByPhone(phone: string) {
     return mockStudents.find((s) => s.parent_phone === phone)?.id || null;
   }
-  async parentReportByStudentId(studentId: number) {
+  async parentReportByStudentId(studentId: number, days?: number) {
     const stats = await this.studentStats(studentId);
     const student = await this.getStudent(studentId);
     const cls = student ? await this.getClass(student.class_id) : null;
-    const rows = mockSubmissions.filter((r) => r.student_id === Number(studentId));
+    let rows = mockSubmissions.filter((r) => r.student_id === Number(studentId));
+    // P1-1: 时间范围筛选
+    if (days && days > 0) {
+      const cutoff = Date.now() - days * 86400000;
+      rows = rows.filter((r) => new Date(r.created_at).getTime() >= cutoff);
+    }
     const kpMap: Record<string, { total: number; correct: number }> = {};
     for (const r of rows) {
       kpMap[r.knowledge_point] ||= { total: 0, correct: 0 };
@@ -915,6 +921,10 @@ export class MockStore {
       kpMap[r.knowledge_point].correct += Number(r.is_correct);
     }
     const knowledge = Object.entries(kpMap).map(([name, v]) => ({ name, ...v, accuracy: v.total ? Math.round((v.correct / v.total) * 100) : 0 }));
+    const rangeTotal = rows.length;
+    const rangeCorrect = rows.filter((r) => Number(r.is_correct) === 1).length;
+    // P1-2: 教师寄语
+    const teacherMessage = teacherMessages[Number(studentId)] || "";
     return {
       studentId,
       studentName: student?.name || "",
@@ -926,13 +936,53 @@ export class MockStore {
       rank: stats.rank,
       totalInClass: stats.totalInClass,
       student: { id: studentId, name: student?.name || "", className: cls?.name || "" },
-      summary: { total: stats.total, correct: stats.correct },
+      summary: {
+        total: stats.total,
+        correct: stats.correct,
+        byType: stats.byType,
+        byDifficulty: stats.byDifficulty,
+        done: stats.done,
+        rangeTotal,
+        rangeCorrect,
+        rangeAccuracy: rangeTotal ? Math.round((rangeCorrect / rangeTotal) * 100) : 0,
+      },
       knowledge,
+      teacherMessage,
     };
   }
-  async parentReport(code: string) {
+  async parentReport(code: string, days?: number) {
     const student = mockStudents.find((s) => s.parent_code === code);
-    return student ? this.parentReportByStudentId(student.id) : null;
+    return student ? this.parentReportByStudentId(student.id, days) : null;
+  }
+
+  // P1-2: 教师寄语
+  async getTeacherMessage(studentId: number) {
+    return teacherMessages[Number(studentId)] || "";
+  }
+  async setTeacherMessage(studentId: number, message: string) {
+    teacherMessages[Number(studentId)] = message.trim();
+    return true;
+  }
+
+  // P1-3: 班级排行榜
+  async classLeaderboard(classId: number, limit = 20) {
+    const students = mockStudents.filter((s) => s.class_id === Number(classId));
+    const ranked = students.map((s) => {
+      const rows = mockSubmissions.filter((r) => r.student_id === s.id);
+      const correct = rows.filter((r) => Number(r.is_correct) === 1).length;
+      const done = new Set(rows.filter((r) => Number(r.is_correct) === 1).map((r) => r.question_id)).size;
+      const points = (mockPointHistory[s.id] || []).reduce((sum, p) => sum + p.delta, 0);
+      return {
+        studentId: s.id,
+        name: s.name,
+        total: rows.length,
+        correct,
+        done,
+        accuracy: rows.length ? Math.round((correct / rows.length) * 100) : 0,
+        points,
+      };
+    }).sort((a, b) => b.correct - a.correct || b.done - a.done || b.points - a.points);
+    return ranked.slice(0, limit).map((r, i) => ({ ...r, rank: i + 1 }));
   }
 
   // --- Generation jobs ---

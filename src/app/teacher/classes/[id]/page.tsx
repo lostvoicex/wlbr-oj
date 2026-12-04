@@ -23,8 +23,16 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-import { Plus, Trash2, Copy, ArrowLeft, Edit, UserPlus, Download } from "lucide-react";
+import { Plus, Trash2, Copy, ArrowLeft, Edit, UserPlus, Download, MessageSquare } from "lucide-react";
 import { toast } from "sonner";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from "@/components/ui/dialog";
+import { Textarea } from "@/components/ui/textarea";
 
 interface Student {
   id: number;
@@ -51,6 +59,9 @@ export default function TeacherClassDetailPage() {
   const [newStudentPassword, setNewStudentPassword] = useState("");
   const [showAddStudent, setShowAddStudent] = useState(false);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
+  const [msgStudent, setMsgStudent] = useState<Student | null>(null);
+  const [msgText, setMsgText] = useState("");
+  const [msgSaving, setMsgSaving] = useState(false);
 
   useEffect(() => {
     fetchClassDetail();
@@ -130,6 +141,40 @@ export default function TeacherClassDetailPage() {
     setCopiedCode(code);
     setTimeout(() => setCopiedCode(null), 1500);
     toast.success("班级码已复制");
+  }
+
+  async function openMessage(student: Student) {
+    setMsgStudent(student);
+    setMsgText("");
+    try {
+      const res = await fetch(`/api/teacher/student-message?studentId=${student.id}`, { credentials: "include" });
+      const data = await res.json();
+      if (data.ok) setMsgText(data.message || "");
+    } catch {}
+  }
+
+  async function saveMessage() {
+    if (!msgStudent) return;
+    setMsgSaving(true);
+    try {
+      const res = await fetch("/api/teacher/student-message", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ studentId: msgStudent.id, message: msgText }),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        toast.success("寄语已保存");
+        setMsgStudent(null);
+      } else {
+        toast.error(data.error || "保存失败");
+      }
+    } catch {
+      toast.error("网络错误");
+    } finally {
+      setMsgSaving(false);
+    }
   }
 
   async function exportStudentList() {
@@ -310,15 +355,26 @@ export default function TeacherClassDetailPage() {
                           {new Date(student.createdAt).toLocaleString("zh-CN")}
                         </TableCell>
                         <TableCell className="text-right">
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => handleDeleteStudent(student.id)}
-                            className="text-destructive hover:bg-destructive/10 h-8 w-8"
-                            title="删除学生"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </Button>
+                          <div className="flex items-center justify-end gap-1">
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => openMessage(student)}
+                              className="h-8 w-8 text-primary hover:bg-primary/10"
+                              title="编辑寄语"
+                            >
+                              <MessageSquare className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => handleDeleteStudent(student.id)}
+                              className="text-destructive hover:bg-destructive/10 h-8 w-8"
+                              title="删除学生"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </div>
                         </TableCell>
                       </TableRow>
                     ))}
@@ -336,6 +392,30 @@ export default function TeacherClassDetailPage() {
           © 2024 {BRAND_NAME} · 教师工作台
         </div>
       </footer>
+
+      {/* 教师寄语编辑弹窗 */}
+      <Dialog open={!!msgStudent} onOpenChange={(open) => !open && setMsgStudent(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>给 {msgStudent?.name} 的家长寄语</DialogTitle>
+          </DialogHeader>
+          <Textarea
+            value={msgText}
+            onChange={(e) => setMsgText(e.target.value)}
+            placeholder="写给家长的话，比如：小明这周进步很大，循环结构掌握得不错，建议多练习数组相关题目……"
+            rows={5}
+            maxLength={500}
+            className="resize-none"
+          />
+          <p className="text-right text-xs text-muted-foreground">{msgText.length}/500</p>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setMsgStudent(null)}>取消</Button>
+            <Button onClick={saveMessage} disabled={msgSaving}>
+              {msgSaving ? "保存中…" : "保存寄语"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

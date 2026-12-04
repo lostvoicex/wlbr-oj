@@ -77,6 +77,7 @@ const TABS = [
   ["tasks", "📋 我的任务"],
   ["bank", "📚 题目练习"],
   ["wrong", "❌ 错题本"],
+  ["rank", "🏆 排行榜"],
   ["records", "📝 我的记录"],
   ["stats", "📊 成绩统计"],
   ["resources", "📖 学习资源"],
@@ -94,7 +95,7 @@ function StudentDashboard() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { student, ready } = useStudent();
-  const [tab, setTab] = useState<"tasks" | "bank" | "records" | "stats" | "wrong" | "rewards" | "resources">("rewards");
+  const [tab, setTab] = useState<"tasks" | "bank" | "records" | "stats" | "wrong" | "rewards" | "resources" | "rank">("rewards");
   const [questions, setQuestions] = useState<QItem[]>([]);
   const [tasks, setTasks] = useState<any[]>([]);
   const [records, setRecords] = useState<RecordItem[]>([]);
@@ -529,6 +530,10 @@ function StudentDashboard() {
             <WrongQuestionsTab />
           </TabsContent>
 
+          <TabsContent value="rank" className="space-y-4">
+            <LeaderboardTab studentId={student?.id} />
+          </TabsContent>
+
           <TabsContent value="rewards" className="space-y-4">
             <RewardsTab />
           </TabsContent>
@@ -563,6 +568,84 @@ function StatBar({ label, correct, total }: { label: string; correct: number; to
       </div>
       <Progress value={pct} className="h-2.5" />
     </div>
+  );
+}
+
+/* =================== 排行榜 =================== */
+function LeaderboardTab({ studentId }: { studentId?: number }) {
+  const [data, setData] = useState<{ leaderboard: any[]; myRank: number | null; className: string } | null>(null);
+  const [err, setErr] = useState("");
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    if (!studentId) return;
+    let cancelled = false;
+    (async () => {
+      setErr("");
+      try {
+        const d = await api<{ ok: boolean; leaderboard: any[]; myRank: number | null; className: string }>(
+          `/api/student/leaderboard?studentId=${studentId}`,
+        );
+        if (cancelled) return;
+        if (d.ok) setData({ leaderboard: d.leaderboard, myRank: d.myRank, className: d.className });
+      } catch (e: any) {
+        if (!cancelled) setErr(e?.message || "加载失败");
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [studentId, retry]);
+
+  if (err) return <FetchError message={err} onRetry={() => setRetry((r) => r + 1)} />;
+  if (!data) return <p className="py-10 text-center text-sm text-muted-foreground">加载中…</p>;
+
+  const medals = ["🥇", "🥈", "🥉"];
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-lg font-bold text-foreground">🏆 班级排行榜</CardTitle>
+        <CardDescription className="text-xs text-muted-foreground">
+          {data.className || "本班"} · 按答对题数排名，同样多看掌握题数和积分
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        {data.leaderboard.length === 0 ? (
+          <p className="rounded-2xl bg-muted p-8 text-center text-sm text-muted-foreground">
+            还没有同学开始练习，快来当第一个吧～
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {data.leaderboard.map((s: any) => {
+              const isMe = s.studentId === studentId;
+              return (
+                <div
+                  key={s.studentId}
+                  className={`flex items-center gap-3 rounded-xl p-3 transition ${
+                    isMe ? "bg-brand-50 ring-2 ring-brand-200" : s.rank <= 3 ? "bg-amber-50/50" : "bg-muted/30"
+                  }`}
+                >
+                  <span className="w-8 text-center text-lg font-black">
+                    {s.rank <= 3 ? medals[s.rank - 1] : s.rank}
+                  </span>
+                  <div className="flex-1">
+                    <p className={`text-sm font-bold ${isMe ? "text-brand-600" : "text-foreground"}`}>
+                      {s.name}{isMe && "（我）"}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      答对 {s.correct} 题 · 掌握 {s.done} 道 · 正确率 {s.accuracy}%
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-sm font-black text-[#ff7a45]">{s.points}</p>
+                    <p className="text-[10px] text-muted-foreground">积分</p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 

@@ -77,6 +77,7 @@ export async function POST(request: NextRequest) {
     expectedOutput: out.expectedOutput,
     actualOutput: out.actualOutput,
     failedCaseIndex: out.failedCaseIndex,
+    caseResults: out.caseResults,
     timeUsedMs: out.timeUsedMs,
   });
 }

@@ -197,6 +197,7 @@ export default function ParentReportPage() {
   const [error, setError] = useState("");
   const [report, setReport] = useState<any>(null);
   const [mode, setMode] = useState<"code" | "phone" | "bind">("code");
+  const [range, setRange] = useState<"all" | "30" | "7">("all");
   // 绑定模式
   const [bindPhone, setBindPhone] = useState("");
   const [bindName, setBindName] = useState("");
@@ -205,7 +206,7 @@ export default function ParentReportPage() {
   // 手机号查询模式
   const [queryPhone, setQueryPhone] = useState("");
 
-  async function load(reportCode = code) {
+  async function load(reportCode = code, rangeVal = range) {
     const normalized = reportCode.trim().toUpperCase();
     if (!normalized) {
       setError("请输入老师发放的家长报告码");
@@ -214,7 +215,8 @@ export default function ParentReportPage() {
     setLoading(true);
     setError("");
     try {
-      const data = await api<any>(`/api/parent/report?code=${encodeURIComponent(normalized)}`);
+      const rangeParam = rangeVal !== "all" ? `&range=${rangeVal}` : "";
+      const data = await api<any>(`/api/parent/report?code=${encodeURIComponent(normalized)}${rangeParam}`);
       if (!data.ok) throw new Error(data.error || "报告码无效，请向老师确认");
       setReport(data.report);
       setCode(normalized);
@@ -226,7 +228,7 @@ export default function ParentReportPage() {
     }
   }
 
-  async function loadByPhone() {
+  async function loadByPhone(rangeVal = range) {
     const phone = queryPhone.trim();
     if (!phone) {
       setError("请输入已绑定的手机号");
@@ -235,7 +237,8 @@ export default function ParentReportPage() {
     setLoading(true);
     setError("");
     try {
-      const data = await api<any>(`/api/parent/report?phone=${encodeURIComponent(phone)}`);
+      const rangeParam = rangeVal !== "all" ? `&range=${rangeVal}` : "";
+      const data = await api<any>(`/api/parent/report?phone=${encodeURIComponent(phone)}${rangeParam}`);
       if (!data.ok) throw new Error(data.error || "手机号未绑定，请先绑定");
       setReport(data.report);
     } catch (e: any) {
@@ -243,6 +246,14 @@ export default function ParentReportPage() {
       setError(e?.message || "查询失败，请稍后重试");
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function switchRange(r: "all" | "30" | "7") {
+    setRange(r);
+    if (report) {
+      if (queryPhone) await loadByPhone(r);
+      else await load(code, r);
     }
   }
 
@@ -342,7 +353,7 @@ export default function ParentReportPage() {
               />
               {error && <p className="mt-3 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-600">{error}</p>}
               <button
-                onClick={loadByPhone}
+                onClick={() => loadByPhone()}
                 disabled={loading}
                 className="mt-4 min-h-11 w-full rounded-full bg-[#ff7a45] py-3 font-black text-white shadow-md transition hover:brightness-105 disabled:opacity-50"
               >
@@ -443,17 +454,48 @@ export default function ParentReportPage() {
             <h1 className="mt-3 text-2xl font-black">{report.student.name} 的成长报告</h1>
             <p className="mt-1 text-sm text-slate-500">{report.student.className} · 数据更新至 {fmtBJShort(report.generatedAt)}</p>
           </div>
-          <button onClick={() => setReport(null)} className="min-h-11 rounded-full border border-slate-200 px-4 text-sm font-bold text-slate-500">切换报告码</button>
+          <div className="flex items-center gap-2">
+            <div className="flex rounded-full bg-slate-100 p-1">
+              {([["all", "全部"], ["30", "近30天"], ["7", "近7天"]] as const).map(([val, label]) => (
+                <button
+                  key={val}
+                  onClick={() => switchRange(val)}
+                  className={`rounded-full px-3 py-1.5 text-xs font-bold transition ${range === val ? "bg-white text-slate-800 shadow-sm" : "text-slate-400"}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <button onClick={() => setReport(null)} className="min-h-11 rounded-full border border-slate-200 px-4 text-sm font-bold text-slate-500">切换</button>
+          </div>
         </header>
+
+        {/* 教师寄语 */}
+        {report.teacherMessage && (
+          <section className="rounded-3xl bg-gradient-to-br from-orange-50 to-amber-50 p-5 shadow-sm">
+            <div className="flex items-start gap-3">
+              <span className="text-2xl">✉️</span>
+              <div>
+                <p className="text-sm font-bold text-amber-800">老师寄语</p>
+                <p className="mt-1 text-sm leading-6 text-amber-700">{report.teacherMessage}</p>
+              </div>
+            </div>
+          </section>
+        )}
 
         {/* 概览数字卡片 */}
         <section className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          {[
+          {(range !== "all" ? [
+            ["本期作答", `${summary.rangeTotal || 0} 次`, "text-indigo-500"],
+            ["本期答对", `${summary.rangeCorrect || 0} 次`, "text-emerald-600"],
+            ["本期正确率", `${summary.rangeAccuracy || 0}%`, "text-[#ff7a45]"],
+            ["累计已掌握", `${summary.done || 0} 道`, "text-sky-600"],
+          ] : [
             ["累计作答", `${summary.total || 0} 次`, "text-indigo-500"],
             ["答对", `${summary.correct || 0} 次`, "text-emerald-600"],
             ["累计正确率", `${accuracy}%`, "text-[#ff7a45]"],
             ["已掌握题", `${summary.done || 0} 道`, "text-sky-600"],
-          ].map(([label, value, color]) => (
+          ]).map(([label, value, color]) => (
             <div key={label} className="rounded-2xl bg-white p-4 text-center shadow-sm">
               <p className="text-xs text-slate-400">{label}</p>
               <p className={`mt-1 text-2xl font-black ${color}`}>{value}</p>

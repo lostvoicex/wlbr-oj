@@ -59,6 +59,14 @@ export interface RunResult {
   /** 兼容字段：实际输出 / 期望输出 */
   actualOutput?: string;
   expectedOutput?: string;
+  /** 每个测试点的判定结果（P0：测试点明细） */
+  caseResults?: CaseResult[];
+}
+
+export interface CaseResult {
+  index: number;
+  status: "AC" | "WA" | "TLE" | "RE" | "skip";
+  timeUsedMs: number;
 }
 
 /** 统一末尾换行，避免因换行差异导致误判 */
@@ -299,6 +307,7 @@ async function judgeProgramInner(opts: {
   }
 
   let maxTime = 0;
+  const caseResults: CaseResult[] = [];
   for (let i = 0; i < testCases.length; i++) {
     const tc = testCases[i];
     const r = await runCmd(cwd, runCmdSpec, tc.input, limit, memoryLimitMb);
@@ -306,6 +315,8 @@ async function judgeProgramInner(opts: {
 
     // P1-1：超时被杀 → TLE（不是 RE）
     if (r.timedOut) {
+      caseResults.push({ index: i, status: "TLE", timeUsedMs: r.elapsedMs });
+      for (let j = i + 1; j < testCases.length; j++) caseResults.push({ index: j, status: "skip", timeUsedMs: 0 });
       return {
         status: "TLE",
         stdout: r.stdout,
@@ -314,12 +325,15 @@ async function judgeProgramInner(opts: {
         caseIndex: i,
         failedCaseIndex: i,
         actualOutput: r.stdout,
+        caseResults,
         detail: `时间到啦！你的程序在第 ${i + 1} 组数据上跑得太慢，超过了 ${(limit / 1000).toFixed(1)} 秒。\n想想有没有更快的办法——比如能不能让每个数只被看一遍、循环里有没有重复做的事？`,
       };
     }
 
     // P1-1：非零退出 / 被信号杀（非超时）→ RE（运行错误）
     if (r.code !== 0 || r.signal) {
+      caseResults.push({ index: i, status: "RE", timeUsedMs: r.elapsedMs });
+      for (let j = i + 1; j < testCases.length; j++) caseResults.push({ index: j, status: "skip", timeUsedMs: 0 });
       const why = r.signal
         ? r.signal === "SIGSEGV"
           ? "访问了不该访问的内存（数组越界最常见）"
@@ -334,12 +348,15 @@ async function judgeProgramInner(opts: {
         timeUsedMs: r.elapsedMs,
         caseIndex: i,
         failedCaseIndex: i,
+        caseResults,
         detail: `程序运行出错啦（RE）：第 ${i + 1} 组数据时，${why}。\n检查一下数组下标范围、有没有除以 0、变量有没有正确初始化。`,
       };
     }
 
     // 输出比对
     if (norm(r.stdout) !== norm(tc.output)) {
+      caseResults.push({ index: i, status: "WA", timeUsedMs: r.elapsedMs });
+      for (let j = i + 1; j < testCases.length; j++) caseResults.push({ index: j, status: "skip", timeUsedMs: 0 });
       return {
         status: "WA",
         stdout: r.stdout,
@@ -349,12 +366,15 @@ async function judgeProgramInner(opts: {
         failedCaseIndex: i,
         actualOutput: r.stdout,
         expectedOutput: tc.output,
+        caseResults,
         detail: `第 ${i + 1} 组测试用例答案不对。\n你的输出：\n${r.stdout.trim() || "(空)"}\n正确输出：\n${tc.output.trim() || "(空)"}`,
       };
     }
+
+    caseResults.push({ index: i, status: "AC", timeUsedMs: r.elapsedMs });
   }
 
-  return { status: "AC", stdout: "", stderr: "", timeUsedMs: maxTime };
+  return { status: "AC", stdout: "", stderr: "", timeUsedMs: maxTime, caseResults };
 }
 
 /**

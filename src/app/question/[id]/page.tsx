@@ -89,8 +89,21 @@ export default function AnswerPage() {
     timeUsedMs?: number;
     showAnalysis: boolean;
     analysis?: string;
+    caseResults?: { index: number; status: string; timeUsedMs: number }[];
   } | null>(null);
   const [order, setOrder] = useState<number[]>([]);
+  const [isMobile, setIsMobile] = useState(false);
+
+  useEffect(() => {
+    const check = () => {
+      const ua = navigator.userAgent;
+      const w = window.innerWidth;
+      setIsMobile(/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua) || w < 768);
+    };
+    check();
+    window.addEventListener("resize", check);
+    return () => window.removeEventListener("resize", check);
+  }, []);
 
   useEffect(() => {
     if (q?.type !== "program") return;
@@ -123,6 +136,52 @@ export default function AnswerPage() {
   const idx = order.indexOf(id);
   const prevId = idx > 0 ? order[idx - 1] : null;
   const nextId = idx >= 0 && idx < order.length - 1 ? order[idx + 1] : null;
+
+  // P0-2: 键盘快捷键
+  useEffect(() => {
+    if (!q) return;
+    const handler = (e: KeyboardEvent) => {
+      // Ctrl+Enter 提交
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        e.preventDefault();
+        if (q.type === "program") {
+          if (!judging) submitCode();
+        } else if (q.type === "choice") {
+          if (correct === null && chosen) submitChoice(chosen);
+        } else if (q.type === "multi") {
+          if (correct === null && multiChosen.length > 0) submitChoice(multiChosen);
+        }
+        return;
+      }
+      // 数字键选选项（不在输入框/编辑器内时）
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === "TEXTAREA" || tag === "INPUT" || (e.target as HTMLElement)?.isContentEditable) return;
+      if (correct !== null) return;
+      const num = parseInt(e.key, 10);
+      if (isNaN(num) || num < 1 || num > 9) return;
+      if (q.type === "choice") {
+        const letters = "ABCDEFGHI";
+        const letter = letters[num - 1];
+        if (letter && q.options[num - 1]) {
+          setChosen(letter);
+          submitChoice(letter);
+        }
+      } else if (q.type === "multi") {
+        const letters = "ABCDEFGHI";
+        const letter = letters[num - 1];
+        if (letter && q.options[num - 1]) {
+          setMultiChosen((old) =>
+            old.includes(letter) ? old.filter((v) => v !== letter) : [...old, letter].sort()
+          );
+        }
+      } else if (q.type === "judge") {
+        if (num === 1) submitChoice("true");
+        else if (num === 2) submitChoice("false");
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [q, chosen, multiChosen, correct, judging]);
 
   useEffect(() => {
     if (!ready) return;
@@ -241,6 +300,7 @@ export default function AnswerPage() {
         message: string;
         detail?: string;
         timeUsedMs?: number;
+        caseResults?: { index: number; status: string; timeUsedMs: number }[];
       }>("/api/question/program", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -252,6 +312,7 @@ export default function AnswerPage() {
         message: d.message,
         detail: d.detail,
         timeUsedMs: d.timeUsedMs,
+        caseResults: d.caseResults,
         showAnalysis: !d.correct,
       });
       if (d.correct) setCeleb(CELEB[Math.floor(Math.random() * CELEB.length)]);
@@ -485,10 +546,30 @@ export default function AnswerPage() {
                     </>
                   )}
                 </div>
+                {!isMobile && correct === null && (q.type === "choice" || q.type === "multi" || q.type === "judge") && (
+                  <p className="mt-2 text-right text-xs text-muted-foreground">
+                    {q.type === "judge" ? "按 1=对、2=错 快速选择" : "按数字键选选项，Ctrl+Enter 提交"}
+                  </p>
+                )}
               </CardContent>
             </Card>
           ) : (
             <div className="space-y-4">
+              {isMobile && (
+                <Card className="border-amber-200 bg-amber-50">
+                  <CardContent className="p-4">
+                    <div className="flex items-start gap-3">
+                      <span className="text-2xl">💻</span>
+                      <div>
+                        <p className="text-sm font-bold text-amber-800">建议在电脑上做编程题</p>
+                        <p className="mt-1 text-xs leading-5 text-amber-700">
+                          手机屏幕太小，写代码不方便。你可以在手机上看看题目和思路，等到了电脑前再写代码提交哦～
+                        </p>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              )}
               <div className="grid gap-4 md:grid-cols-2">
                 <Card>
                   <CardContent className="p-4">
@@ -616,6 +697,9 @@ export default function AnswerPage() {
               >
                 {judging ? "判题中…请稍候 🤖" : "🚀 提交判题"}
               </Button>
+              {!isMobile && (
+                <p className="text-center text-xs text-muted-foreground">Ctrl+Enter 快速提交</p>
+              )}
             </div>
           )}
 
@@ -709,16 +793,49 @@ export default function AnswerPage() {
 
 function JudgeResult({ judge }: { judge: any }) {
   const status = JUDGE_STATUS[judge.raw as keyof typeof JUDGE_STATUS] || JUDGE_STATUS.WA;
+  const cases = judge.caseResults as { index: number; status: string; timeUsedMs: number }[] | undefined;
+  const CASE_ICON: Record<string, { icon: string; bg: string; text: string; label: string }> = {
+    AC: { icon: "\u2705", bg: "bg-green-50", text: "text-green-700", label: "通过" },
+    WA: { icon: "\u274C", bg: "bg-red-50", text: "text-red-700", label: "答案错误" },
+    TLE: { icon: "\u23F3", bg: "bg-amber-50", text: "text-amber-700", label: "超时" },
+    RE: { icon: "\u26A0\uFE0F", bg: "bg-orange-50", text: "text-orange-700", label: "运行错误" },
+    skip: { icon: "\u23ED\uFE0F", bg: "bg-slate-50", text: "text-slate-400", label: "未测试" },
+  };
   return (
-    <div className="mt-2 flex items-center gap-3">
-      <Badge variant="secondary" className={`${status.bg} ${status.color} ${status.border} text-lg font-black`}>
-        {status.label}
-      </Badge>
-      {judge.timeUsedMs !== undefined && (
-        <span className="text-xs text-muted-foreground">用时 {judge.timeUsedMs}ms</span>
-      )}
-      {judge.raw === "RE" && judge.detail && (
-        <span className="truncate text-xs text-muted-foreground">运行出错</span>
+    <div className="space-y-3">
+      <div className="flex items-center gap-3">
+        <Badge variant="secondary" className={`${status.bg} ${status.color} ${status.border} text-lg font-black`}>
+          {status.label}
+        </Badge>
+        {judge.timeUsedMs !== undefined && (
+          <span className="text-xs text-muted-foreground">用时 {judge.timeUsedMs}ms</span>
+        )}
+        {judge.raw === "RE" && judge.detail && (
+          <span className="truncate text-xs text-muted-foreground">运行出错</span>
+        )}
+      </div>
+      {cases && cases.length > 0 && (
+        <div className="rounded-xl border border-border bg-muted/30 p-3">
+          <p className="mb-2 text-xs font-bold text-muted-foreground">测试点明细（共 {cases.length} 组）</p>
+          <div className="flex flex-wrap gap-2">
+            {cases.map((c) => {
+              const ci = CASE_ICON[c.status] || CASE_ICON.skip;
+              return (
+                <div
+                  key={c.index}
+                  className={`flex items-center gap-1.5 rounded-lg ${ci.bg} px-3 py-1.5`}
+                  title={`#${c.index + 1} ${ci.label}${c.timeUsedMs > 0 ? ` (${c.timeUsedMs}ms)` : ""}`}
+                >
+                  <span className="text-sm">{ci.icon}</span>
+                  <span className={`text-xs font-bold ${ci.text}`}>#{c.index + 1}</span>
+                  {c.timeUsedMs > 0 && (
+                    <span className="text-[10px] text-muted-foreground">{c.timeUsedMs}ms</span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
       )}
     </div>
   );
