@@ -215,16 +215,16 @@ export default function TeacherAnalyticsPage() {
         <Card className="rounded-2xl border-border/50 mb-6">
           <CardContent className="pt-4 pb-2">
             <div className="flex flex-col sm:flex-row gap-3 flex-wrap">
-              <Select value={selectedClassId} onValueChange={setSelectedClassId} className="w-full sm:w-64">
-                <SelectTrigger><SelectValue placeholder="选择班级" /></SelectTrigger>
+              <Select value={selectedClassId} onValueChange={setSelectedClassId}>
+                <SelectTrigger className="w-full sm:w-64"><SelectValue placeholder="选择班级" /></SelectTrigger>
                 <SelectContent>
                   {classes.map((c) => (
                     <SelectItem key={c.id} value={String(c.id)}>{c.name} (码: {c.code})</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
-              <Select value={timeRange} onValueChange={setTimeRange} className="w-full sm:w-40">
-                <SelectTrigger><SelectValue placeholder="时间范围" /></SelectTrigger>
+              <Select value={timeRange} onValueChange={setTimeRange}>
+                <SelectTrigger className="w-full sm:w-40"><SelectValue placeholder="时间范围" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="7d">近 7 天</SelectItem>
                   <SelectItem value="30d">近 30 天</SelectItem>
@@ -311,7 +311,7 @@ export default function TeacherAnalyticsPage() {
                   <CardDescription>每日提交量变化，观察学习活跃度</CardDescription>
                 </CardHeader>
                 <CardContent>
-                  <ChartContainer config={{ className: "h-[300px]" }}>
+                  <ChartContainer config={{ count: { label: "提交数", color: "#ff7a45" } }} className="h-[300px]">
                     <ResponsiveContainer width="100%" height="100%">
                       <LineChart data={stats.submissionsByDate.length > 0 ? stats.submissionsByDate : [{ date: "暂无", count: 0 }]}>
                         <CartesianGrid strokeDasharray="3 3" className="stroke-border/50" />
@@ -341,7 +341,7 @@ export default function TeacherAnalyticsPage() {
                   <CardDescription>学生正确率分布区间，识别两极分化</CardDescription>
                 </CardHeader>
                 <CardContent>
-                  <ChartContainer config={{ className: "h-[300px]" }}>
+                  <ChartContainer config={{ count: { label: "提交数", color: "#ff7a45" } }} className="h-[300px]">
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart data={stats.accuracyDistribution.length > 0 ? stats.accuracyDistribution : [{ range: "暂无", count: 0 }]}>
                         <CartesianGrid strokeDasharray="3 3" className="stroke-border/50" />

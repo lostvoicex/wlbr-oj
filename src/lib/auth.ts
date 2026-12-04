@@ -30,7 +30,8 @@ export async function signToken(
 }
 
 export async function signTeacherToken(teacherId: number): Promise<string> {
-  return signToken({ role: "teacher", tid: teacherId });
+  const payload = { role: "teacher", tid: teacherId };
+  return signToken(payload);
 }
 
 export async function signAdminToken(adminId: number): Promise<string> {
@@ -90,14 +91,19 @@ export async function verifyToken(
 export function extractToken(request: NextRequest | Request): string {
   const headers = (request as NextRequest).headers;
   const query = (request as NextRequest).nextUrl?.searchParams;
-  return (
+  const headerToken =
     (query?.get("token") as string) ||
     headers.get("authorization")?.replace(/^Bearer\s+/i, "") ||
     headers.get("x-teacher-token") ||
     headers.get("x-admin-token") ||
     headers.get("x-student-token") ||
-    ""
-  );
+    "";
+  if (headerToken) return headerToken;
+
+  // 兼容教师端旧页面：fetch(..., { credentials: "include" }) 未显式携带 token。
+  const cookie = headers.get("cookie") || "";
+  const match = cookie.match(/(?:^|;\s*)oj_token=([^;]+)/);
+  return match ? decodeURIComponent(match[1]) : "";
 }
 
 export type TeacherAuth = { id: number; username: string; name: string };

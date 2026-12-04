@@ -17,9 +17,17 @@ export async function POST(request: NextRequest) {
   if (!teacher.active) {
     return NextResponse.json({ ok: false, error: "该教师账号已被停用，请联系管理员" }, { status: 403 });
   }
-  return NextResponse.json({
+  const token = await signTeacherToken(teacher.id);
+  const response = NextResponse.json({
     ok: true,
-    token: await signTeacherToken(teacher.id),
+    token,
     teacher: { id: teacher.id, name: teacher.name, username: teacher.username },
   });
+  response.cookies.set("oj_token", token, {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    maxAge: 24 * 60 * 60,
+  });
+  return response;
 }

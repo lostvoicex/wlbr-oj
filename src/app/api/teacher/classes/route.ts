@@ -19,8 +19,10 @@ export async function GET(request: NextRequest) {
     id: c.id,
     name: c.name,
     code: c.code,
-    studentCount: c.studentCount,
-    students: c.students || [],
+    studentCount: c.studentCount ?? c.student_count ?? 0,
+    questionCount: c.questionCount ?? c.question_count ?? 0,
+    assignmentCount: c.assignmentCount ?? c.assignment_count ?? 0,
+    students: (c.students || []).map((s: any) => ({ id: s.id, name: s.name })),
   }));
   return NextResponse.json({ ok: true, classes });
 }

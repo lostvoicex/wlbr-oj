@@ -251,7 +251,7 @@ export default function StudentDashboard() {
       />
 
       <div className="mx-auto max-w-6xl px-4 py-5">
-        <Tabs value={tab} onValueChange={setTab} className="w-full">
+        <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)} className="w-full">
           <TabsList className="mb-4 grid gap-1 bg-muted p-1 rounded-xl">
             {TABS.map(([k, label]) => (
               <TabsTrigger key={k} value={k} className="rounded-lg px-3 py-2 text-sm font-medium transition data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm">

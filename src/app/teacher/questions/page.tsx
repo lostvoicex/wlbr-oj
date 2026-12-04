@@ -235,8 +235,8 @@ export default function TeacherQuestionsPage() {
                   className="pl-9"
                 />
               </div>
-              <Select value={typeFilter} onValueChange={setTypeFilter} className="w-full sm:w-36">
-                <SelectTrigger><SelectValue placeholder="题型" /></SelectTrigger>
+              <Select value={typeFilter} onValueChange={setTypeFilter}>
+                <SelectTrigger className="w-full sm:w-36"><SelectValue placeholder="题型" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="">全部</SelectItem>
                   <SelectItem value="choice">单选</SelectItem>
@@ -245,8 +245,8 @@ export default function TeacherQuestionsPage() {
                   <SelectItem value="program">编程</SelectItem>
                 </SelectContent>
               </Select>
-              <Select value={difficultyFilter} onValueChange={setDifficultyFilter} className="w-full sm:w-36">
-                <SelectTrigger><SelectValue placeholder="难度" /></SelectTrigger>
+              <Select value={difficultyFilter} onValueChange={setDifficultyFilter}>
+                <SelectTrigger className="w-full sm:w-36"><SelectValue placeholder="难度" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="">全部</SelectItem>
                   <SelectItem value="1">入门</SelectItem>
@@ -256,8 +256,8 @@ export default function TeacherQuestionsPage() {
                   <SelectItem value="5">地狱</SelectItem>
                 </SelectContent>
               </Select>
-              <Select value={languageFilter} onValueChange={setLanguageFilter} className="w-full sm:w-36">
-                <SelectTrigger><SelectValue placeholder="语言" /></SelectTrigger>
+              <Select value={languageFilter} onValueChange={setLanguageFilter}>
+                <SelectTrigger className="w-full sm:w-36"><SelectValue placeholder="语言" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="">全部</SelectItem>
                   <SelectItem value="cpp">C++</SelectItem>
@@ -265,8 +265,8 @@ export default function TeacherQuestionsPage() {
                   <SelectItem value="both">双语</SelectItem>
                 </SelectContent>
               </Select>
-              <Select value={visibilityFilter} onValueChange={setVisibilityFilter} className="w-full sm:w-36">
-                <SelectTrigger><SelectValue placeholder="可见性" /></SelectTrigger>
+              <Select value={visibilityFilter} onValueChange={setVisibilityFilter}>
+                <SelectTrigger className="w-full sm:w-36"><SelectValue placeholder="可见性" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="">全部</SelectItem>
                   <SelectItem value="public">公开</SelectItem>

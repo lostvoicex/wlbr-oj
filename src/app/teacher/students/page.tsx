@@ -182,8 +182,8 @@ export default function TeacherStudentsPage() {
                   className="pl-9"
                 />
               </div>
-              <Select value={classFilter} onValueChange={setClassFilter} className="w-full sm:w-48">
-                <SelectTrigger><SelectValue placeholder="全部班级" /></SelectTrigger>
+              <Select value={classFilter} onValueChange={setClassFilter}>
+                <SelectTrigger className="w-full sm:w-48"><SelectValue placeholder="全部班级" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="">全部班级</SelectItem>
                   {Array.from(new Set(students.map((s) => s.className))).map((name) => (
@@ -191,8 +191,8 @@ export default function TeacherStudentsPage() {
                   ))}
                 </SelectContent>
               </Select>
-              <Select value={performanceFilter} onValueChange={setPerformanceFilter} className="w-full sm:w-40">
-                <SelectTrigger><SelectValue placeholder="表现等级" /></SelectTrigger>
+              <Select value={performanceFilter} onValueChange={setPerformanceFilter}>
+                <SelectTrigger className="w-full sm:w-40"><SelectValue placeholder="表现等级" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="">全部</SelectItem>
                   <SelectItem value="excellent">优秀 (≥80%)</SelectItem>

@@ -21,6 +21,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { Badge } from "@/components/ui/badge";
 import { Plus, Loader2, CheckCircle, AlertCircle, FileText, Sparkles, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -55,7 +56,18 @@ export default function TeacherGeneratePage() {
   const [job, setJob] = useState<GenerationJob | null>(null);
   const [inFlight, setInFlight] = useState(false);
   const [polling, setPolling] = useState(false);
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState<{
+    knowledgePoint: string;
+    difficulty: number;
+    language: string;
+    type: string;
+    examSys: string;
+    examLevel: string;
+    batchCounts: Record<string, number>;
+    lessonText: string;
+    description: string;
+    style: string;
+  }>({
     knowledgePoint: "",
     difficulty: 2,
     language: "cpp",

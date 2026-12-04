@@ -39,6 +39,10 @@ export async function GET(request: NextRequest) {
       correct_count: q.correct_count,
       accuracy: acc,
       created_at: q.created_at,
+      submitCount: q.submit_count,
+      correctCount: q.correct_count,
+      overallAccuracy: acc ?? 0,
+      createdAt: q.created_at,
     };
   });
   return NextResponse.json({ ok: true, questions });

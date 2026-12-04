@@ -272,8 +272,8 @@ export default function TeacherAssignmentsPage() {
         <Card className="rounded-2xl border-border/50 mb-4">
           <CardContent className="pt-4 pb-2">
             <div className="flex flex-col sm:flex-row gap-3 flex-wrap">
-              <Select value={classFilter} onValueChange={setClassFilter} className="w-full sm:w-48">
-                <SelectTrigger><SelectValue placeholder="全部班级" /></SelectTrigger>
+              <Select value={classFilter} onValueChange={setClassFilter}>
+                <SelectTrigger className="w-full sm:w-48"><SelectValue placeholder="全部班级" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="">全部班级</SelectItem>
                   {classes.map((c) => (
@@ -281,8 +281,8 @@ export default function TeacherAssignmentsPage() {
                   ))}
                 </SelectContent>
               </Select>
-              <Select value={statusFilter} onValueChange={setStatusFilter} className="w-full sm:w-40">
-                <SelectTrigger><SelectValue placeholder="全部状态" /></SelectTrigger>
+              <Select value={statusFilter} onValueChange={setStatusFilter}>
+                <SelectTrigger className="w-full sm:w-40"><SelectValue placeholder="全部状态" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="">全部</SelectItem>
                   <SelectItem value="draft">草稿</SelectItem>

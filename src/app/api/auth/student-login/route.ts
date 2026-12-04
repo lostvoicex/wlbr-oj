@@ -32,7 +32,7 @@ export async function POST(request: Request) {
 
     const token = await signStudentToken(Number(student.id), Number(student.class_id));
 
-    return NextResponse.json({
+    const response = NextResponse.json({
       ok: true,
       token,
       student: {
@@ -43,6 +43,13 @@ export async function POST(request: Request) {
         teacherId: cls.teacher_id,
       },
     });
+    response.cookies.set("oj_token", token, {
+      httpOnly: true,
+      sameSite: "lax",
+      path: "/",
+      maxAge: 7 * 24 * 60 * 60,
+    });
+    return response;
   } catch (e: any) {
     return NextResponse.json({ ok: false, error: e?.message || "登录失败，请稍后重试" }, { status: 500 });
   }

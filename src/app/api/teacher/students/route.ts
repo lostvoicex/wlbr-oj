@@ -48,54 +48,12 @@ export async function GET(request: NextRequest) {
       // 学情统计
       const stats = await store.studentStats(s.id);
 
-      // 知识点掌握情况（取前 5 个最薄弱/最强项）
-      const kpR = await store.pool.query(
-        `SELECT ${require("@/lib/db").kpNorm("q.knowledge_point")} AS kp,
-                COUNT(*)::int total, COALESCE(SUM(r.is_correct),0)::int correct
-         FROM submissions r JOIN questions q ON r.question_id=q.id
-         WHERE r.student_id=$1
-         GROUP BY kp
-         HAVING COUNT(*) >= 2
-         ORDER BY (COALESCE(SUM(r.is_correct),0)::float / COUNT(*)) ASC, COUNT(*) DESC
-         LIMIT 5`,
-        [s.id],
-      );
-
-      const weakPoints = kpR.rows
-        .filter((r: any) => r.correct / r.total < 0.6)
-        .map((r: any) => ({ kp: r.kp, accuracy: Math.round((r.correct / r.total) * 100), total: r.total }));
-
-      const strongPoints = kpR.rows
-        .filter((r: any) => r.correct / r.total >= 0.8 && r.total >= 3)
-        .map((r: any) => ({ kp: r.kp, accuracy: Math.round((r.correct / r.total) * 100), total: r.total }));
-
-      // 班级排名（按正确率）
-      const rankR = await store.pool.query(
-        `SELECT s2.id,
-                COUNT(*)::int total,
-                COALESCE(SUM(r.is_correct),0)::int correct
-         FROM students s2
-         LEFT JOIN submissions r ON r.student_id=s2.id
-         WHERE s2.class_id=$1
-         GROUP BY s2.id
-         ORDER BY CASE WHEN COUNT(*)=0 THEN 0 ELSE COALESCE(SUM(r.is_correct),0)::float/COUNT(*) END DESC`,
-        [cid],
-      );
-
-      const rankList = rankR.rows.map((row: any, idx: number) => ({
-        id: Number(row.id),
-        total: Number(row.total),
-        correct: Number(row.correct),
-        accuracy: Number(row.total) ? Math.round((Number(row.correct) / Number(row.total)) * 100) : 0,
-      }));
-
-      const myRank = rankList.findIndex((r) => r.id === s.id) + 1;
-
-      // 最后活跃时间
-      const lastActiveR = await store.pool.query(
-        `SELECT MAX(created_at) AS last_active FROM submissions WHERE student_id=$1`,
-        [s.id],
-      );
+      // 知识点掌握情况与排名由 Store 聚合返回，兼容 MockStore 与 Postgres。
+      const weakPoints = stats.weakPoints || [];
+      const strongPoints = stats.strongPoints || [];
+      const myRank = stats.rank || null;
+      const totalInClass = stats.totalInClass || students.length;
+      const lastActive = stats.lastActive || s.last_active || null;
 
       allStudents.push({
         id: s.id,
@@ -111,8 +69,8 @@ export async function GET(request: NextRequest) {
         weakPoints: weakPoints.slice(0, 3),
         strongPoints: strongPoints.slice(0, 3),
         rank: myRank || null,
-        totalInClass: rankList.length,
-        lastActive: lastActiveR.rows[0]?.last_active || null,
+        totalInClass,
+        lastActive,
       });
     }
   }

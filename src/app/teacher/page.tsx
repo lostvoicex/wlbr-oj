@@ -59,7 +59,7 @@ function GenRunningBanner({ onJump }: { onJump: () => void }) {
       const r = await tapi<{ ok: boolean; count?: number }>("/api/teacher/generate/status");
       if (alive && r.ok && (r.count ?? 0) > 0) {
         setRunning(true);
-        setCount(r.count);
+        setCount(r.count ?? 0);
       } else if (alive) {
         setRunning(false);
       }
@@ -155,16 +155,16 @@ export default function TeacherPage() {
             <QuestionTab />
           </TabsContent>
           <TabsContent value="generate">
-            <GeneratedPaper />
+            <GeneratedPaper questions={[]} classes={[]} knowledgePoint="综合练习" />
           </TabsContent>
           <TabsContent value="assign">
-            <AssignBlock />
+            <AssignBlock clsId={1} onChanged={() => {}} />
           </TabsContent>
           <TabsContent value="archive">
             <ArchiveTab />
           </TabsContent>
           <TabsContent value="analytics">
-            <LearningAnalytics />
+            <LearningAnalytics classId={null} />
           </TabsContent>
           <TabsContent value="exam">
             <ExamTab />
@@ -177,6 +177,7 @@ export default function TeacherPage() {
 
 /* ========================= 班级管理 Tab ========================= */
 function ClassTab() {
+  const router = useRouter();
   const [classes, setClasses] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -331,6 +332,7 @@ function ClassTab() {
 
 /* ========================= 题库管理 Tab ========================= */
 function QuestionTab() {
+  const router = useRouter();
   const [questions, setQuestions] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -452,6 +454,7 @@ function QuestionTab() {
 
 /* ========================= 考试管理 Tab ========================= */
 function ExamTab() {
+  const router = useRouter();
   const [exams, setExams] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");

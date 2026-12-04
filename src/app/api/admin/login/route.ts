@@ -21,7 +21,14 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: false, error: "用户名或密码不正确" }, { status: 401 });
     }
     const token = await signAdminToken(admin.id);
-    return NextResponse.json({ ok: true, token, username: admin.username });
+    const response = NextResponse.json({ ok: true, token, username: admin.username });
+    response.cookies.set("oj_token", token, {
+      httpOnly: true,
+      sameSite: "lax",
+      path: "/",
+      maxAge: 24 * 60 * 60,
+    });
+    return response;
   } catch (e) {
     return NextResponse.json({ ok: false, error: "登录失败，请稍后再试" }, { status: 500 });
   }

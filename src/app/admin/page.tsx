@@ -122,7 +122,7 @@ export default function AdminPage() {
             <span className="font-bold text-foreground">{BRAND_NAME} · 管理员</span>
           </div>
           <div className="flex items-center gap-1 text-sm">
-            <Tabs defaultValue="overview" onValueChange={setTab} className="flex gap-1">
+            <Tabs defaultValue="overview" onValueChange={(v) => setTab(v as typeof tab)} className="flex gap-1">
               <TabsList className="grid grid-cols-3 bg-muted p-1 rounded-xl">
                 <TabsTrigger value="overview" className="data-[state=active]:bg-background data-[state=active]:shadow-sm">全局看板</TabsTrigger>
                 <TabsTrigger value="teachers" className="data-[state=active]:bg-background data-[state=active]:shadow-sm">教师账号</TabsTrigger>
