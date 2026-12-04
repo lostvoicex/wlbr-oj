@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState, useCallback } from "react";
+import React, { useEffect, useState, useCallback, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { clearStudent, loadStudent } from "@/lib/session";
 import { useStudent } from "@/hooks/use-student";
@@ -82,7 +82,15 @@ const TABS = [
   ["resources", "📖 学习资源"],
 ] as const;
 
-export default function StudentDashboard() {
+export default function StudentDashboardPage() {
+  return (
+    <Suspense fallback={<div className="flex min-h-screen items-center justify-center"><p className="text-muted-foreground">加载中...</p></div>}>
+      <StudentDashboard />
+    </Suspense>
+  );
+}
+
+function StudentDashboard() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { student, ready } = useStudent();
