@@ -803,8 +803,66 @@ function RewardsTab() {
 }
 
 /* =================== 学习资源 =================== */
+function renderBlock(block: any, key: number) {
+  switch (block.type) {
+    case "h2":
+      return <h4 key={key} className="mt-5 mb-2 text-base font-bold text-slate-800 border-l-4 border-indigo-400 pl-3">{block.text}</h4>;
+    case "p":
+      return <p key={key} className="text-sm leading-7 text-slate-600">{block.text}</p>;
+    case "tip":
+      return (
+        <div key={key} className="rounded-lg bg-blue-50 border border-blue-100 p-3 my-2">
+          <p className="text-sm leading-6 text-slate-600"><span className="font-bold text-blue-500">💡 提示</span>　{block.text}</p>
+        </div>
+      );
+    case "warn":
+      return (
+        <div key={key} className="rounded-lg bg-orange-50 border border-orange-100 p-3 my-2">
+          <p className="text-sm leading-6 text-slate-600"><span className="font-bold text-orange-500">⚠️ 常见错误</span>　{block.text}</p>
+        </div>
+      );
+    case "fun":
+      return (
+        <div key={key} className="rounded-lg bg-emerald-50 border border-emerald-100 p-3 my-2">
+          <p className="text-sm leading-6 text-slate-600"><span className="font-bold text-emerald-500">🌟 趣味知识</span>　{block.text}</p>
+        </div>
+      );
+    case "code":
+      return (
+        <div key={key} className="my-3">
+          <pre className="overflow-x-auto rounded-xl bg-slate-900 p-4">
+            <code className="text-xs leading-6 text-slate-100">{block.lines.join("\n")}</code>
+          </pre>
+          <div className="mt-1 rounded-lg bg-slate-50 p-2">
+            <p className="text-xs leading-5 text-slate-500">{block.explain}</p>
+          </div>
+        </div>
+      );
+    case "table":
+      return (
+        <div key={key} className="my-3 overflow-x-auto">
+          <table className="w-full text-sm border-collapse">
+            <thead><tr>{block.head.map((h: string, i: number) => <th key={i} className="border border-slate-200 bg-slate-50 px-3 py-2 font-bold text-slate-700">{h}</th>)}</tr></thead>
+            <tbody>{block.rows.map((row: string[], ri: number) => <tr key={ri}>{row.map((cell: string, ci: number) => <td key={ci} className="border border-slate-200 px-3 py-2 text-slate-600">{cell}</td>)}</tr>)}</tbody>
+          </table>
+        </div>
+      );
+    case "list":
+      return block.ordered ? (
+        <ol key={key} className="ml-6 list-decimal space-y-1">{block.items.map((item: string, i: number) => <li key={i} className="text-sm leading-6 text-slate-600">{item}</li>)}</ol>
+      ) : (
+        <ul key={key} className="ml-6 list-disc space-y-1">{block.items.map((item: string, i: number) => <li key={i} className="text-sm leading-6 text-slate-600">{item}</li>)}</ul>
+      );
+    default:
+      return null;
+  }
+}
+
 function ChapterReader({ chapter, onBack }: { chapter: any; onBack: () => void }) {
   const [quizAnswer, setQuizAnswer] = useState<number | null>(null);
+
+  // 兼容：如果有 blocks 用 blocks，否则用旧 content 数组
+  const blocks = chapter.blocks ?? (chapter.content?.map((p: string) => ({ type: "p", text: p })) ?? []);
 
   return (
     <div className="space-y-4">
@@ -820,15 +878,13 @@ function ChapterReader({ chapter, onBack }: { chapter: any; onBack: () => void }
             <p className="text-sm text-primary">{chapter.goal}</p>
           </div>
 
-          {/* 正文 */}
+          {/* 富文本内容 */}
           <div className="mt-4 space-y-3">
-            {chapter.content.map((p: string, i: number) => (
-              <p key={i} className="text-sm leading-7 text-muted-foreground">{p}</p>
-            ))}
+            {blocks.map((block: any, i: number) => renderBlock(block, i))}
           </div>
 
-          {/* 代码示例 */}
-          {chapter.code && (
+          {/* 兼容旧数据：独立 code 字段 */}
+          {chapter.code && !chapter.blocks && (
             <div className="mt-4">
               <p className="mb-2 text-sm font-bold text-foreground">💻 代码示例 ({chapter.code.lang})</p>
               <div className="overflow-x-auto rounded-xl bg-slate-900 p-4">
