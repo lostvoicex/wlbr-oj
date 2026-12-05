@@ -155,7 +155,7 @@ export default function TeacherPage() {
             <QuestionTab />
           </TabsContent>
           <TabsContent value="generate">
-            <GeneratedPaper questions={[]} classes={[]} knowledgePoint="综合练习" />
+            <GenTab />
           </TabsContent>
           <TabsContent value="assign">
             <AssignBlock clsId={1} onChanged={() => {}} />
@@ -172,6 +172,527 @@ export default function TeacherPage() {
         </Tabs>
       </main>
     </div>
+  );
+}
+
+/* ========================= AI 出题 Tab ========================= */
+function GenTab() {
+  const [form, setForm] = useState({
+    knowledgePoint: "顺序结构",
+    difficulty: 1,
+    language: "cpp",
+    type: "choice",
+    examSys: "none",
+    examLevel: 1,
+    style: "story" as "story" | "luogu",
+    lessonText: "",
+    description: "",
+  });
+  const [counts, setCounts] = useState<Record<string, number>>({ choice: 15, multi: 10, judge: 10, program: 2 });
+  const [classList, setClassList] = useState<any[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [lessonFileName, setLessonFileName] = useState("");
+  const [uploadErr, setUploadErr] = useState("");
+  const fileInputRef = React.useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    tapi("/api/teacher/classes").then((d) => setClassList(d.classes || []));
+  }, []);
+
+  // 上传并解析教案/课件 → 文本填入 form.lessonText
+  async function uploadLesson(file: File) {
+    setUploading(true);
+    setUploadErr("");
+    setLessonFileName("");
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const resp = await fetch("/api/teacher/lesson-upload", {
+        method: "POST",
+        headers: { "x-teacher-token": token() },
+        body: fd,
+      });
+      const j = await resp.json().catch(() => null);
+      if (!resp.ok || !j?.ok) {
+        setUploadErr(j?.error || "教案解析失败，请稍后再试");
+        return;
+      }
+      setForm((f) => ({ ...f, lessonText: j.text || "" }));
+      setLessonFileName(j.fileName || file.name);
+    } catch (e: any) {
+      setUploadErr(e?.message || "网络异常，上传失败");
+    } finally {
+      setUploading(false);
+    }
+  }
+  const [status, setStatus] = useState<any>(null);
+  const [running, setRunning] = useState(false);
+  const [result, setResult] = useState<any>(null);
+  const [logs, setLogs] = useState<{ level: string; text: string }[]>([]);
+  const logRef = React.useRef<HTMLDivElement>(null);
+  const jobIdRef = React.useRef<number | null>(null);
+  const [jobState, setJobState] = useState<{
+    running: boolean;
+    status: string;
+    insertedCount: number;
+    jobId: number | null;
+  }>({ running: false, status: "none", insertedCount: 0, jobId: null });
+
+  useEffect(() => {
+    tapi("/api/teacher/llm-status").then((d) => setStatus(d));
+  }, []);
+
+  useEffect(() => {
+    logRef.current?.scrollTo({ top: logRef.current.scrollHeight, behavior: "smooth" });
+  }, [logs]);
+
+  function parseLog(raw: string | null | undefined): { level: string; text: string }[] {
+    return (raw || "")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => ({
+        level: line.includes("✅") ? "ok" : line.includes("❌") ? "fail" : "info",
+        text: line,
+      }));
+  }
+
+  const poll = React.useCallback(
+    async (jobId?: number | null) => {
+      const q = jobId ? `?jobId=${jobId}` : "";
+      const d = await tapi(`/api/teacher/generate/status${q}`);
+      const job = d?.job;
+      if (!job) {
+        setJobState({ running: false, status: "none", insertedCount: 0, jobId: null });
+        setRunning(false);
+        return false;
+      }
+      jobIdRef.current = job.id;
+      const isRunning = !!d?.running || job.status === "running";
+      setJobState({
+        running: isRunning,
+        status: job.status,
+        insertedCount: job.insertedCount || 0,
+        jobId: job.id,
+      });
+      setLogs(parseLog(job.log));
+      setRunning(isRunning);
+      if (!isRunning) {
+        setResult(
+          job.status === "done"
+            ? {
+                ok: true,
+                inserted: job.inserted || [],
+                failures: job.failures || [],
+                insertedCount: job.insertedCount || 0,
+                failureCount: job.failureCount || 0,
+              }
+            : { ok: false, error: job.error || "出题任务失败，请重试" },
+        );
+      }
+      return isRunning;
+    },
+    [],
+  );
+
+  useEffect(() => {
+    let alive = true;
+    let timer: any = null;
+    (async () => {
+      const isRunning = await poll();
+      if (isRunning && alive) {
+        timer = setInterval(async () => {
+          const still = await poll(jobIdRef.current);
+          if (!still && alive) clearInterval(timer);
+        }, 2000);
+      }
+    })();
+    return () => {
+      alive = false;
+      if (timer) clearInterval(timer);
+    };
+  }, [poll]);
+
+  const isContest = categoryOfExamSys(form.examSys) === "contest";
+
+  async function generate() {
+    setRunning(true);
+    setResult(null);
+    setLogs([{ level: "info", text: "🚀 开始出题，验题流水线启动…" }]);
+    try {
+      const batchCounts = form.type === "all"
+        ? counts
+        : { [form.type]: counts[form.type as keyof typeof counts] };
+      const total = Object.values(batchCounts).reduce((sum, value) => sum + (value || 0), 0);
+      if (total < 1 || total > 40) {
+        setResult({ ok: false, error: "本次题量需在 1～40 道之间，单类最多 20 道" });
+        setRunning(false);
+        return;
+      }
+      const resp = await fetch("/api/teacher/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-teacher-token": token() },
+        body: JSON.stringify({
+          ...form,
+          type: form.type,
+          batchCounts,
+          examLevel: isContest ? undefined : form.examLevel,
+        }),
+      });
+      const j = await resp.json().catch(() => null);
+      if (!resp.ok || !j?.jobId) {
+        setResult({ ok: false, error: j?.error || "出题请求失败，请稍后重试" });
+        setRunning(false);
+        return;
+      }
+      jobIdRef.current = j.jobId;
+      setJobState((s) => ({ ...s, running: true, status: "running", jobId: j.jobId }));
+      let timer: any = setInterval(async () => {
+        const still = await poll(jobIdRef.current);
+        if (!still) clearInterval(timer);
+      }, 2000);
+      poll(jobIdRef.current);
+    } catch (e: any) {
+      setResult({ ok: false, error: "网络开小差啦，请稍后重试" });
+      setRunning(false);
+    }
+  }
+
+  useEffect(() => {
+    if (running) jobIdRef.current && poll(jobIdRef.current);
+  }, [running, poll]);
+
+  const logColor: Record<string, string> = {
+    info: "text-slate-600",
+    ok: "text-emerald-600 font-bold",
+    fail: "text-rose-500 font-bold",
+    done: "text-slate-800 font-black",
+  };
+
+  return (
+    <section className="space-y-4">
+      <div className="rounded-2xl bg-white p-5 shadow-sm">
+        <div className="mb-2 flex items-center justify-between">
+          <h3 className="font-black text-slate-800">🤖 AI 出题引擎</h3>
+          <span className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-500">
+            {status === null
+              ? "检测中…"
+              : status.available === false
+                ? "AI 不可用"
+                : `${status.mode === "openai-compat" ? "已配置 LLM" : "平台默认模型"} · ${status.model}`}
+          </span>
+        </div>
+
+        {status && status.available === false && (
+          <div className="mb-4 rounded-xl border-2 border-rose-200 bg-rose-50 px-4 py-3 text-sm font-bold text-rose-600">
+            ⚠️ AI 助手当前不可用（{status.billingIssue ? "欠费或额度已用完" : "未配置或无法连接"}），请
+            {status.billingIssue ? "充值或" : ""}联系管理员检查 AI 配置后再出题。
+          </div>
+        )}
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <label className="mb-1 block text-xs font-bold text-slate-500">知识点</label>
+            <input
+              value={form.knowledgePoint}
+              onChange={(e) => setForm({ ...form, knowledgePoint: e.target.value })}
+              placeholder="如：循环结构"
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-bold text-slate-500">难度</label>
+            <select
+              value={form.difficulty}
+              onChange={(e) => setForm({ ...form, difficulty: Number(e.target.value) })}
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+            >
+              {[1, 2, 3, 4, 5].map((d) => (
+                <option key={d} value={d}>
+                  {DIFF_LABELS[d]}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-bold text-slate-500">语言</label>
+            <select
+              value={form.language}
+              onChange={(e) => setForm({ ...form, language: e.target.value })}
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+            >
+              <option value="cpp">C++</option>
+              <option value="python">Python</option>
+              <option value="both">C++ / Python</option>
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-bold text-slate-500">题型</label>
+            <select
+              value={form.type}
+              onChange={(e) => setForm({ ...form, type: e.target.value })}
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+            >
+              <option value="all">混合题型 · 分别设置题量</option>
+              <option value="choice">单选题</option>
+              <option value="multi">多选题</option>
+              <option value="judge">判断题</option>
+              <option value="program">编程题</option>
+            </select>
+          </div>
+        </div>
+        <div className="mt-3 rounded-xl bg-orange-50/70 p-3">
+          <div className="mb-2 flex items-center justify-between">
+            <label className="text-xs font-bold text-slate-600">自定义题目数量</label>
+            <span className="text-xs text-slate-500">客观题每种 0～20 道，编程题最多 10 道，合计最多 40 道</span>
+          </div>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {(["choice", "multi", "judge", "program"] as const).map((type) => {
+              const enabled = form.type === "all" || form.type === type;
+              return <label key={type} className={enabled ? "text-xs font-semibold text-slate-600" : "text-xs text-slate-400"}>
+                {TYPE_LABEL[type]}
+                <input type="number" min={form.type === "all" ? 0 : 1} max={type === "program" ? 10 : 20} disabled={!enabled} value={counts[type]}
+                  onChange={(e) => setCounts((old) => ({ ...old, [type]: Math.min(type === "program" ? 10 : 20, Math.max(0, Number(e.target.value))) }))}
+                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm disabled:bg-slate-100 disabled:text-slate-400" />
+              </label>;
+            })}
+          </div>
+          <p className="mt-2 text-xs leading-5 text-slate-500">生成并通过验证的题目可勾选后组成一套试卷，立即发布或定时发布；题目仍保留在题库中供下次复用。</p>
+        </div>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <div>
+            <label className="mb-1 block text-xs font-bold text-slate-500">
+              对标体系（可选）
+            </label>
+            <select
+              value={form.examSys}
+              onChange={(e) => setForm({ ...form, examSys: e.target.value })}
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+            >
+              <option value="none">不对标（常规课 · 通用难度）</option>
+              <optgroup label="考级 · 集训">
+                <option value="gesp-cpp">GESP-C++（CCF）</option>
+                <option value="gesp-python">GESP-Python（CCF）</option>
+                <option value="cle-cpp">CLE-C++（电子学会）</option>
+                <option value="cle-py">CLE-Python（电子学会）</option>
+              </optgroup>
+              <optgroup label="比赛 · 竞赛集训">
+                <option value="csp-j">CSP-J 入门组</option>
+                <option value="csp-s">CSP-S 提高组</option>
+                <option value="noip">NOIP 信息学奥赛</option>
+                <option value="lanqiao">蓝桥杯青少组</option>
+              </optgroup>
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-bold text-slate-500">级别</label>
+            <select
+              value={isContest ? 0 : form.examLevel}
+              onChange={(e) => setForm({ ...form, examLevel: Number(e.target.value) })}
+              disabled={isContest}
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm disabled:opacity-60"
+            >
+              {isContest ? (
+                <option value={0}>不适用（比赛无级别）</option>
+              ) : (
+                (() => {
+                  const max = form.examSys === "cle-cpp" ? 10 : form.examSys === "cle-py" ? 6 : 8;
+                  return Array.from({ length: max }, (_, i) => i + 1).map((lv) => (
+                    <option key={lv} value={lv}>
+                      {lv} 级
+                    </option>
+                  ));
+                })()
+              )}
+            </select>
+          </div>
+        </div>
+        {/* 出题风格 */}
+        <div className="mt-4">
+          <label className="block text-xs font-bold text-slate-500 mb-2">出题风格</label>
+          <div className="inline-flex flex-wrap gap-1 rounded-full bg-slate-100 p-1">
+            <button
+              type="button"
+              onClick={() => setForm({ ...form, style: "story" })}
+              className={`rounded-full px-4 py-2 text-xs font-bold transition ${
+                form.style === "story" ? "bg-orange-500 text-white shadow" : "text-slate-600 hover:bg-white"
+              }`}
+            >
+              🎨 故事化（情境有趣）
+            </button>
+            <button
+              type="button"
+              onClick={() => setForm({ ...form, style: "luogu" })}
+              className={`rounded-full px-4 py-2 text-xs font-bold transition ${
+                form.style === "luogu" ? "bg-blue-600 text-white shadow" : "text-slate-600 hover:bg-white"
+              }`}
+            >
+              🏆 洛谷风格（竞赛题）
+            </button>
+          </div>
+          {form.style === "luogu" && (
+            <div className="mt-2 text-xs leading-relaxed text-slate-400">
+              仿洛谷竞赛题感：题干简洁严谨，编程题分节呈现（题目描述 / 输入输出 / 数据范围）。题目为 AI 原创，仅借鉴题型风格与严谨表达，不复制洛谷真题。
+            </div>
+          )}
+        </div>
+        {/* 教案/课件上传 + 教学描述 */}
+        <div className="mt-3 rounded-xl border border-dashed border-slate-200 bg-slate-50/60 p-3">
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            <span className="text-xs font-bold text-slate-500">
+              📄 教案 / 课件（可选，上传后据当堂课内容出题）
+            </span>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".pdf,.doc,.docx,.ppt,.pptx,.txt,.md"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) uploadLesson(f);
+                e.target.value = "";
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={uploading}
+              className="rounded-full bg-sky-500 px-3 py-1 text-xs font-bold text-white hover:bg-sky-600 disabled:opacity-50"
+            >
+              {uploading ? "解析中…" : "选择文件"}
+            </button>
+            {lessonFileName && (
+              <span className="text-xs font-bold text-emerald-600">✓ {lessonFileName}</span>
+            )}
+            {form.lessonText && (
+              <button
+                type="button"
+                onClick={() => {
+                  setForm({ ...form, lessonText: "" });
+                  setLessonFileName("");
+                }}
+                className="text-xs text-slate-400 underline hover:text-slate-600"
+              >
+                清除
+              </button>
+            )}
+          </div>
+          <p className="mb-2 text-[11px] text-slate-400">
+            支持 PDF / Word(doc,docx) / PPT(ppt,pptx) / TXT / MD，≤20MB；解析出文字后可在下方编辑。
+          </p>
+          {uploadErr && <p className="mb-2 text-xs font-bold text-rose-500">{uploadErr}</p>}
+          {form.lessonText && (
+            <textarea
+              value={form.lessonText}
+              onChange={(e) => setForm({ ...form, lessonText: e.target.value })}
+              rows={5}
+              className="mb-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs"
+              placeholder="教案解析文本（可编辑）"
+            />
+          )}
+          <label className="mb-1 block text-xs font-bold text-slate-500">📝 教学描述（可选）</label>
+          <textarea
+            value={form.description}
+            onChange={(e) => setForm({ ...form, description: e.target.value })}
+            rows={2}
+            placeholder="如：本堂课讲了 for 循环打印图形，出几道由易到难的打印三角形/矩形题"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm"
+          />
+        </div>
+        <p className="mt-3 flex items-center justify-between text-xs text-slate-400">
+          <span>出题会经过：结构校验 → 沙箱实跑 → 难度超纲检测，全部通过才入库。</span>
+          <span>耗时约 1~3 分钟</span>
+        </p>
+        <button
+          onClick={generate}
+          disabled={running || (status !== null && status.available === false)}
+          className="mt-3 w-full rounded-xl bg-slate-900 py-3 font-black text-white hover:opacity-90 disabled:opacity-50"
+        >
+          {running ? "🤖 正在生成并验证，请稍候…" : "🚀 开始智能出题"}
+        </button>
+      </div>
+
+      {/* 实时验题日志 */}
+      {(running || logs.length > 0) && (
+        <div className="rounded-2xl bg-white p-5 shadow-sm">
+          <div className="mb-2 flex items-center justify-between">
+            <h3 className="font-black text-slate-800">📜 验题实时日志</h3>
+            {running && (
+              <span className="flex items-center gap-1 text-xs text-slate-400">
+                <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
+                验题中
+              </span>
+            )}
+          </div>
+          <div
+            ref={logRef}
+            className="max-h-72 overflow-y-auto rounded-xl bg-slate-900 p-4 font-mono text-xs leading-6"
+          >
+            {logs.map((l, i) => (
+              <div
+                key={i}
+                className={
+                  l.level === "ok"
+                    ? "text-emerald-400"
+                    : l.level === "fail"
+                      ? "text-rose-400"
+                      : l.level === "done"
+                        ? "text-amber-300 font-bold"
+                        : "text-slate-300"
+                }
+              >
+                {l.text}
+              </div>
+            ))}
+            {running && (
+              <div className="mt-1 animate-pulse text-slate-500">▍</div>
+            )}
+          </div>
+          <p className={`mt-2 text-xs ${logColor}`}>
+            ✓ 绿色 = 通过入库　✗ 红色 = 被打回重生　可在此看到每道题的真实验题进度
+          </p>
+        </div>
+      )}
+
+      {result && !result.ok && (
+        <div className="rounded-2xl bg-rose-50 p-4 text-sm text-rose-600">
+          {result.error}
+        </div>
+      )}
+      {result?.ok && (
+        <div className="rounded-2xl bg-white p-5 shadow-sm">
+          <p className="font-black text-emerald-600">
+            ✅ 成功入库 {result.insertedCount} 道题
+            {result.failureCount > 0 && (
+              <span className="ml-2 text-rose-500">，{result.failureCount} 道验证未通过</span>
+            )}
+          </p>
+          <ul className="mt-3 max-h-64 space-y-1 overflow-y-auto text-xs text-slate-500">
+            {result.inserted.map((q: any, i: number) => (
+              <li key={i} className="flex flex-wrap items-center gap-1.5">
+                <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono">#{q.id || i + 1}</span>
+                <span className="rounded bg-blue-100 px-1.5 py-0.5 font-bold text-blue-600">
+                  {TYPE_LABEL[q.type]}
+                </span>
+                <span>{q.title}</span>
+                <span className="text-slate-400">· 难度{q.difficulty ?? "?"}</span>
+                {q.exam_ref && (
+                  <span className="rounded-full bg-amber-50 px-1.5 py-0.5 font-bold text-amber-600">
+                    {q.exam_ref}
+                  </span>
+                )}
+              </li>
+            ))}
+            {result.failures.map((f: any, i: number) => (
+              <li key={`f${i}`} className="text-rose-500">
+                ❌ [{TYPE_LABEL[f.type]}] {f.title || "(无标题)"} — {f.reason}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {result?.ok && Array.isArray(result.inserted) && result.inserted.some((q: any) => q.id) && (
+        <GeneratedPaper questions={result.inserted} classes={classList} knowledgePoint={form.knowledgePoint} />
+      )}
+    </section>
   );
 }
 
