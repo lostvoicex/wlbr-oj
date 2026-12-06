@@ -261,13 +261,15 @@ function StudentDashboard() {
 
       <div className="mx-auto max-w-6xl px-4 py-5">
         <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)} className="w-full">
-          <TabsList className="mb-4 grid gap-1 bg-muted p-1 rounded-xl">
-            {TABS.map(([k, label]) => (
-              <TabsTrigger key={k} value={k} className="rounded-lg px-3 py-2 text-sm font-medium transition data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm">
-                {label}
-              </TabsTrigger>
-            ))}
-          </TabsList>
+          <div className="mb-4 -mx-4 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <TabsList className="flex w-max gap-1 bg-muted p-1 rounded-xl">
+              {TABS.map(([k, label]) => (
+                <TabsTrigger key={k} value={k} className="shrink-0 rounded-lg px-3 py-2 text-sm font-medium transition data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm">
+                  {label}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </div>
 
           <TabsContent value="tasks" className="space-y-4">
             <Card>
