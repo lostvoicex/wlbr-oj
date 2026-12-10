@@ -270,7 +270,7 @@ function StudentDashboard() {
                   className={`shrink-0 whitespace-nowrap rounded-xl px-4 py-2.5 text-sm font-semibold transition-all ${
                     tab === k
                       ? "bg-orange-500 text-white shadow-md shadow-orange-500/30"
-                      : "bg-white text-gray-600 hover:bg-orange-50"
+                      : "bg-orange-50 text-slate-700 border border-orange-100 hover:bg-orange-100"
                   }`}
                 >
                   {label}
@@ -907,35 +907,35 @@ function RewardsTab() {
 function renderBlock(block: any, key: number) {
   switch (block.type) {
     case "h2":
-      return <h4 key={key} className="mt-5 mb-2 text-base font-bold text-slate-800 border-l-4 border-indigo-400 pl-3">{block.text}</h4>;
+      return <h4 key={key} className="mt-6 mb-3 text-base font-bold text-slate-800 border-l-4 border-orange-400 pl-3">{block.text}</h4>;
     case "p":
-      return <p key={key} className="text-sm leading-7 text-slate-600">{block.text}</p>;
+      return <p key={key} className="text-sm leading-7 text-slate-700">{block.text}</p>;
     case "tip":
       return (
-        <div key={key} className="rounded-lg bg-blue-50 border border-blue-100 p-3 my-2">
-          <p className="text-sm leading-6 text-slate-600"><span className="font-bold text-blue-500">💡 提示</span>　{block.text}</p>
+        <div key={key} className="rounded-lg bg-blue-50 border border-blue-200 p-3 my-3">
+          <p className="text-sm leading-6 text-slate-700"><span className="font-bold text-blue-600">💡 提示</span>　{block.text}</p>
         </div>
       );
     case "warn":
       return (
-        <div key={key} className="rounded-lg bg-orange-50 border border-orange-100 p-3 my-2">
-          <p className="text-sm leading-6 text-slate-600"><span className="font-bold text-orange-500">⚠️ 常见错误</span>　{block.text}</p>
+        <div key={key} className="rounded-lg bg-orange-50 border border-orange-200 p-3 my-3">
+          <p className="text-sm leading-6 text-slate-700"><span className="font-bold text-orange-600">⚠️ 常见错误</span>　{block.text}</p>
         </div>
       );
     case "fun":
       return (
-        <div key={key} className="rounded-lg bg-emerald-50 border border-emerald-100 p-3 my-2">
-          <p className="text-sm leading-6 text-slate-600"><span className="font-bold text-emerald-500">🌟 趣味知识</span>　{block.text}</p>
+        <div key={key} className="rounded-lg bg-emerald-50 border border-emerald-200 p-3 my-3">
+          <p className="text-sm leading-6 text-slate-700"><span className="font-bold text-emerald-600">🌟 趣味知识</span>　{block.text}</p>
         </div>
       );
     case "code":
       return (
         <div key={key} className="my-3">
           <pre className="overflow-x-auto rounded-xl bg-slate-900 p-4">
-            <code className="text-xs leading-6 text-slate-100">{block.lines.join("\n")}</code>
+            <code className="text-xs leading-6 text-slate-100 font-mono">{block.lines.join("\n")}</code>
           </pre>
-          <div className="mt-1 rounded-lg bg-slate-50 p-2">
-            <p className="text-xs leading-5 text-slate-500">{block.explain}</p>
+          <div className="mt-1.5 rounded-lg bg-slate-50 border border-slate-100 p-3">
+            <p className="text-xs leading-5 text-slate-600">{block.explain}</p>
           </div>
         </div>
       );
@@ -943,16 +943,16 @@ function renderBlock(block: any, key: number) {
       return (
         <div key={key} className="my-3 overflow-x-auto">
           <table className="w-full text-sm border-collapse">
-            <thead><tr>{block.head.map((h: string, i: number) => <th key={i} className="border border-slate-200 bg-slate-50 px-3 py-2 font-bold text-slate-700">{h}</th>)}</tr></thead>
-            <tbody>{block.rows.map((row: string[], ri: number) => <tr key={ri}>{row.map((cell: string, ci: number) => <td key={ci} className="border border-slate-200 px-3 py-2 text-slate-600">{cell}</td>)}</tr>)}</tbody>
+            <thead><tr>{block.head.map((h: string, i: number) => <th key={i} className="border border-slate-300 bg-slate-100 px-3 py-2 font-bold text-slate-700">{h}</th>)}</tr></thead>
+            <tbody>{block.rows.map((row: string[], ri: number) => <tr key={ri}>{row.map((cell: string, ci: number) => <td key={ci} className="border border-slate-200 px-3 py-2 text-slate-700">{cell}</td>)}</tr>)}</tbody>
           </table>
         </div>
       );
     case "list":
       return block.ordered ? (
-        <ol key={key} className="ml-6 list-decimal space-y-1">{block.items.map((item: string, i: number) => <li key={i} className="text-sm leading-6 text-slate-600">{item}</li>)}</ol>
+        <ol key={key} className="ml-6 list-decimal space-y-1.5">{block.items.map((item: string, i: number) => <li key={i} className="text-sm leading-6 text-slate-700">{item}</li>)}</ol>
       ) : (
-        <ul key={key} className="ml-6 list-disc space-y-1">{block.items.map((item: string, i: number) => <li key={i} className="text-sm leading-6 text-slate-600">{item}</li>)}</ul>
+        <ul key={key} className="ml-6 list-disc space-y-1.5">{block.items.map((item: string, i: number) => <li key={i} className="text-sm leading-6 text-slate-700">{item}</li>)}</ul>
       );
     default:
       return null;

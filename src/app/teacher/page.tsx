@@ -56,12 +56,16 @@ function GenRunningBanner({ onJump }: { onJump: () => void }) {
     let alive = true;
     let timer: any = null;
     async function poll() {
-      const r = await tapi<{ ok: boolean; count?: number }>("/api/teacher/generate/status");
-      if (alive && r.ok && (r.count ?? 0) > 0) {
-        setRunning(true);
-        setCount(r.count ?? 0);
-      } else if (alive) {
-        setRunning(false);
+      try {
+        const r = await tapi<{ ok: boolean; count?: number }>("/api/teacher/generate/status");
+        if (alive && r.ok && (r.count ?? 0) > 0) {
+          setRunning(true);
+          setCount(r.count ?? 0);
+        } else if (alive) {
+          setRunning(false);
+        }
+      } catch {
+        // silently ignore polling errors
       }
     }
     poll();
@@ -138,15 +142,17 @@ export default function TeacherPage() {
       </header>
       <main className="max-w-7xl mx-auto px-4 py-6">
         <Tabs defaultValue="classes" className="space-y-6">
-          <TabsList className="grid w-full grid-cols-7 overflow-x-auto pb-2">
-            <TabsTrigger value="classes">班级管理</TabsTrigger>
-            <TabsTrigger value="questions">题库管理</TabsTrigger>
-            <TabsTrigger value="generate">AI 出题</TabsTrigger>
-            <TabsTrigger value="assign">布置作业</TabsTrigger>
-            <TabsTrigger value="archive">教学记录</TabsTrigger>
-            <TabsTrigger value="analytics">学情分析</TabsTrigger>
-            <TabsTrigger value="exam">考试管理</TabsTrigger>
-          </TabsList>
+          <div className="-mx-4 mb-2 overflow-x-auto px-4 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <TabsList className="flex w-max flex-row flex-nowrap gap-1.5 bg-transparent p-0">
+              <TabsTrigger value="classes" className="shrink-0 whitespace-nowrap rounded-xl data-[state=active]:bg-orange-500 data-[state=active]:text-white data-[state=inactive]:bg-white data-[state=inactive]:text-gray-700">班级管理</TabsTrigger>
+              <TabsTrigger value="questions" className="shrink-0 whitespace-nowrap rounded-xl data-[state=active]:bg-orange-500 data-[state=active]:text-white data-[state=inactive]:bg-white data-[state=inactive]:text-gray-700">题库管理</TabsTrigger>
+              <TabsTrigger value="generate" className="shrink-0 whitespace-nowrap rounded-xl data-[state=active]:bg-orange-500 data-[state=active]:text-white data-[state=inactive]:bg-white data-[state=inactive]:text-gray-700">AI 出题</TabsTrigger>
+              <TabsTrigger value="assign" className="shrink-0 whitespace-nowrap rounded-xl data-[state=active]:bg-orange-500 data-[state=active]:text-white data-[state=inactive]:bg-white data-[state=inactive]:text-gray-700">布置作业</TabsTrigger>
+              <TabsTrigger value="archive" className="shrink-0 whitespace-nowrap rounded-xl data-[state=active]:bg-orange-500 data-[state=active]:text-white data-[state=inactive]:bg-white data-[state=inactive]:text-gray-700">教学记录</TabsTrigger>
+              <TabsTrigger value="analytics" className="shrink-0 whitespace-nowrap rounded-xl data-[state=active]:bg-orange-500 data-[state=active]:text-white data-[state=inactive]:bg-white data-[state=inactive]:text-gray-700">学情分析</TabsTrigger>
+              <TabsTrigger value="exam" className="shrink-0 whitespace-nowrap rounded-xl data-[state=active]:bg-orange-500 data-[state=active]:text-white data-[state=inactive]:bg-white data-[state=inactive]:text-gray-700">考试管理</TabsTrigger>
+            </TabsList>
+          </div>
 
           <TabsContent value="classes">
             <ClassTab />
