@@ -224,28 +224,24 @@ function StudentDashboard() {
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <div className="hidden rounded-full bg-primary-foreground/20 px-4 py-1.5 text-sm font-bold sm:block">
+            <div className="hidden rounded-full bg-white/25 px-4 py-1.5 text-sm font-bold text-white sm:block">
               正确率 {st.accuracy}%
             </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="rounded-full bg-primary-foreground/20 px-4 py-1.5 text-sm hover:bg-primary-foreground/30"
+            <button
+              className="rounded-full bg-white/25 px-4 py-1.5 text-sm font-bold text-white transition hover:bg-white/40"
               onClick={() => setShowPwd(true)}
             >
               修改密码
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="rounded-full bg-primary-foreground/20 px-4 py-1.5 text-sm hover:bg-primary-foreground/30"
+            </button>
+            <button
+              className="rounded-full bg-white/25 px-4 py-1.5 text-sm font-bold text-white transition hover:bg-white/40"
               onClick={() => {
                 clearStudent();
                 router.replace("/");
               }}
             >
               退出
-            </Button>
+            </button>
           </div>
         </div>
       </header>
