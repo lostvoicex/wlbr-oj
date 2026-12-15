@@ -446,7 +446,7 @@ export default function ParentReportPage() {
   const defaultSuggestion = "建议针对该知识点多做基础题，遇到不懂的及时问老师，先把概念理解透彻再挑战难题。";
 
   return (
-    <main className="min-h-screen bg-[#faf7f2] px-4 py-5 text-slate-800">
+    <main id="learning-report-print" className="min-h-screen bg-[#faf7f2] px-4 py-5 text-slate-800">
       <div className="mx-auto max-w-4xl space-y-5">
         <header className="flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-white p-5 shadow-sm">
           <div>
@@ -466,7 +466,8 @@ export default function ParentReportPage() {
                 </button>
               ))}
             </div>
-            <button onClick={() => setReport(null)} className="min-h-11 rounded-full border border-slate-200 px-4 text-sm font-bold text-slate-500">切换</button>
+            <button onClick={() => window.print()} className="min-h-11 rounded-full border border-slate-200 px-4 text-sm font-bold text-slate-500 no-print">导出PDF</button>
+            <button onClick={() => setReport(null)} className="min-h-11 rounded-full border border-slate-200 px-4 text-sm font-bold text-slate-500 no-print">切换</button>
           </div>
         </header>
 
@@ -502,6 +503,18 @@ export default function ParentReportPage() {
             </div>
           ))}
         </section>
+
+        {/* 整体空状态引导 */}
+        {(summary.total || 0) === 0 && (report.records || []).length === 0 && (
+          <section className="rounded-3xl bg-gradient-to-br from-orange-50 to-amber-50 p-6 text-center shadow-sm">
+            <p className="text-4xl">🌱</p>
+            <p className="mt-3 text-lg font-black text-amber-800">孩子还没有开始练习</p>
+            <p className="mt-1 text-sm leading-6 text-amber-700">
+              登录学生端后，在题库中选择题目开始练习，报告数据会自动更新到这里。
+              <br />开始第一道题后，您就能在这里看到孩子的成长轨迹了！
+            </p>
+          </section>
+        )}
 
         {/* 每日练习趋势柱状图 */}
         <section className="rounded-3xl bg-white p-5 shadow-sm">

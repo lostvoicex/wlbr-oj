@@ -164,19 +164,204 @@ export default function TeacherPage() {
             <GenTab />
           </TabsContent>
           <TabsContent value="assign">
-            <AssignBlock clsId={1} onChanged={() => {}} />
+            <AssignTab />
           </TabsContent>
           <TabsContent value="archive">
             <ArchiveTab />
           </TabsContent>
           <TabsContent value="analytics">
-            <LearningAnalytics classId={null} />
+            <AnalyticsTab />
           </TabsContent>
           <TabsContent value="exam">
             <ExamTab />
           </TabsContent>
         </Tabs>
       </main>
+    </div>
+  );
+}
+
+/* ========================= 数据统计 Tab ========================= */
+function AnalyticsTab() {
+  const [classes, setClasses] = useState<any[]>([]);
+  const [selCls, setSelCls] = useState<number | null>(null);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const r = await tapi<{ ok: boolean; classes: any[] }>("/api/teacher/classes");
+        if (r.ok && r.classes.length > 0) {
+          setClasses(r.classes);
+          setSelCls(r.classes[0].id);
+        }
+      } catch {}
+    })();
+  }, []);
+
+  return (
+    <div>
+      {classes.length > 1 && (
+        <div className="flex items-center gap-2 px-4 py-2 border-b border-slate-100 overflow-x-auto">
+          <span className="text-sm text-slate-500 shrink-0">选择班级：</span>
+          {classes.map((c) => (
+            <button
+              key={c.id}
+              onClick={() => setSelCls(c.id)}
+              className={`px-3 py-1 rounded-full text-sm whitespace-nowrap transition-colors ${
+                selCls === c.id ? "bg-orange-500 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+              }`}
+            >
+              {c.name}
+            </button>
+          ))}
+        </div>
+      )}
+      <LearningAnalytics classId={selCls} />
+    </div>
+  );
+}
+
+/* ========================= 布置作业 Tab ========================= */
+function AssignTab() {
+  const [classes, setClasses] = useState<any[]>([]);
+  const [selCls, setSelCls] = useState<number>(0);
+  const [showCalendar, setShowCalendar] = useState(false);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const r = await tapi<{ ok: boolean; classes: any[] }>("/api/teacher/classes");
+        if (r.ok && r.classes.length > 0) {
+          setClasses(r.classes);
+          setSelCls(r.classes[0].id);
+        }
+      } catch {}
+    })();
+  }, []);
+
+  if (selCls === 0) {
+    return <div className="p-6 text-center text-slate-500">请先创建班级后再布置作业</div>;
+  }
+  return (
+    <div>
+      <div className="flex items-center gap-2 px-4 py-2 border-b border-slate-100 overflow-x-auto">
+        {classes.length > 1 && (
+          <>
+            <span className="text-sm text-slate-500 shrink-0">选择班级：</span>
+            {classes.map((c) => (
+              <button
+                key={c.id}
+                onClick={() => setSelCls(c.id)}
+                className={`px-3 py-1 rounded-full text-sm whitespace-nowrap transition-colors ${
+                  selCls === c.id ? "bg-orange-500 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                }`}
+              >
+                {c.name}
+              </button>
+            ))}
+          </>
+        )}
+        <div className="flex-1" />
+        <Button
+          variant={showCalendar ? "default" : "outline"}
+          size="sm"
+          onClick={() => setShowCalendar(!showCalendar)}
+          className="shrink-0"
+        >
+          {showCalendar ? "返回列表" : "日历视图"}
+        </Button>
+      </div>
+      {showCalendar && <ScheduleCalendar classId={selCls} />}
+      <AssignBlock clsId={selCls} onChanged={() => {}} />
+      <div className="mt-6">
+        <ScheduleImport onImported={() => {}} />
+      </div>
+    </div>
+  );
+}
+
+/* ========================= 课表日历视图 ========================= */
+function ScheduleCalendar({ classId }: { classId: number }) {
+  const [tasks, setTasks] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [monthOffset, setMonthOffset] = useState(0);
+
+  useEffect(() => {
+    (async () => {
+      setLoading(true);
+      try {
+        const r = await tapi<{ ok: boolean; tasks?: any[] }>(`/api/teacher/assignments?classId=${classId}`);
+        if (r.ok) setTasks(r.tasks || []);
+      } catch {}
+      setLoading(false);
+    })();
+  }, [classId]);
+
+  const now = new Date();
+  const viewDate = new Date(now.getFullYear(), now.getMonth() + monthOffset, 1);
+  const year = viewDate.getFullYear();
+  const month = viewDate.getMonth();
+  const firstDay = new Date(year, month, 1);
+  const lastDay = new Date(year, month + 1, 0);
+  const startWeekday = (firstDay.getDay() + 6) % 7;
+  const daysInMonth = lastDay.getDate();
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  const cells: (number | null)[] = [];
+  for (let i = 0; i < startWeekday; i++) cells.push(null);
+  for (let d = 1; d <= daysInMonth; d++) cells.push(d);
+
+  const tasksByDate = new Map<string, any[]>();
+  for (const t of tasks) {
+    if (!t.publishAt && !t.publish_at) continue;
+    const dateStr = t.publishAt || t.publish_at;
+    const d = new Date(dateStr);
+    if (d.getFullYear() === year && d.getMonth() === month) {
+      const key = String(d.getDate());
+      const arr = tasksByDate.get(key) || [];
+      arr.push(t);
+      tasksByDate.set(key, arr);
+    }
+  }
+
+  if (loading) return <div className="p-6 text-center text-slate-400">加载中…</div>;
+
+  return (
+    <div className="p-4">
+      <div className="mb-3 flex items-center justify-between">
+        <button onClick={() => setMonthOffset(m => m - 1)} className="rounded-lg px-3 py-1 text-sm font-bold text-slate-600 hover:bg-slate-100">← 上月</button>
+        <span className="font-bold text-slate-800">{year} 年 {month + 1} 月</span>
+        <button onClick={() => setMonthOffset(m => m + 1)} className="rounded-lg px-3 py-1 text-sm font-bold text-slate-600 hover:bg-slate-100">下月 →</button>
+      </div>
+      <div className="grid grid-cols-7 gap-1 text-center">
+        {["一", "二", "三", "四", "五", "六", "日"].map(d => (
+          <div key={d} className="py-1 text-xs font-bold text-slate-400">{d}</div>
+        ))}
+        {cells.map((day, i) => {
+          if (day === null) return <div key={i} />;
+          const cellDate = new Date(year, month, day);
+          cellDate.setHours(0, 0, 0, 0);
+          const isToday = cellDate.getTime() === today.getTime();
+          const dayTasks = tasksByDate.get(String(day)) || [];
+          return (
+            <div
+              key={i}
+              className={`min-h-[70px] rounded-lg border p-1 text-left ${
+                isToday ? "border-orange-300 bg-orange-50" : "border-slate-100 bg-white"
+              }`}
+            >
+              <span className={`text-xs font-bold ${isToday ? "text-orange-600" : "text-slate-400"}`}>{day}</span>
+              {dayTasks.map((t, j) => (
+                <div key={j} className="mt-0.5 truncate rounded bg-orange-100 px-1 py-0.5 text-[10px] text-orange-700" title={t.title}>
+                  {t.title}
+                </div>
+              ))}
+            </div>
+          );
+        })}
+      </div>
+      {tasks.length === 0 && <p className="mt-3 text-center text-xs text-slate-400">本月暂无定时发布的任务</p>}
     </div>
   );
 }
@@ -936,6 +1121,7 @@ function QuestionTab() {
                     <TableHead className="px-4 py-3 text-left font-semibold text-muted-foreground">难度</TableHead>
                     <TableHead className="px-4 py-3 text-left font-semibold text-muted-foreground">语言</TableHead>
                     <TableHead className="px-4 py-3 text-left font-semibold text-muted-foreground">知识点</TableHead>
+                    <TableHead className="px-4 py-3 text-left font-semibold text-muted-foreground">分类</TableHead>
                     <TableHead className="px-4 py-3 text-left font-semibold text-muted-foreground">提交/正确</TableHead>
                     <TableHead className="px-4 py-3 text-left font-semibold text-muted-foreground">正确率</TableHead>
                     <TableHead className="px-4 py-3 text-right font-semibold text-muted-foreground">操作</TableHead>
@@ -949,6 +1135,7 @@ function QuestionTab() {
                       <TableCell className="px-4 py-3 text-amber-500">{"★".repeat(Math.max(0, Math.min(5, q.difficulty))) || "—"}</TableCell>
                       <TableCell className="px-4 py-3"><Badge variant="outline">{q.language}</Badge></TableCell>
                       <TableCell className="px-4 py-3 max-w-xs truncate text-muted-foreground">{q.knowledge_point || "—"}</TableCell>
+                      <TableCell className="px-4 py-3">{q.category ? <Badge variant="outline" className="text-xs">{q.category}</Badge> : "—"}</TableCell>
                       <TableCell className="px-4 py-3 text-muted-foreground">{q.submitCount ?? 0} / {q.correctCount ?? 0}</TableCell>
                       <TableCell className="px-4 py-3">
                         <Badge className={q.overallAccuracy >= 60 ? "bg-green-50 text-green-700" : q.overallAccuracy > 0 ? "bg-amber-50 text-amber-700" : "bg-gray-100 text-gray-500"}>

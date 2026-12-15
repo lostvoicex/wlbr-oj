@@ -27,6 +27,7 @@ import { Progress } from "@/components/ui/progress";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
+import { PROJECTS, PROJECT_LANG_LABEL, PROJECT_LANG_COLOR, PROJECT_DIFF_LABEL, type Project } from "@/lib/project-data";
 
 interface QItem {
   id: number;
@@ -81,6 +82,7 @@ const TABS = [
   ["records", "📝 我的记录"],
   ["stats", "📊 成绩统计"],
   ["resources", "📖 学习资源"],
+  ["projects", "🚀 项目实战"],
 ] as const;
 
 export default function StudentDashboardPage() {
@@ -95,7 +97,7 @@ function StudentDashboard() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { student, ready } = useStudent();
-  const [tab, setTab] = useState<"tasks" | "bank" | "records" | "stats" | "wrong" | "rewards" | "resources" | "rank">("rewards");
+  const [tab, setTab] = useState<"tasks" | "bank" | "records" | "stats" | "wrong" | "rewards" | "resources" | "rank" | "projects">("rewards");
   const [questions, setQuestions] = useState<QItem[]>([]);
   const [tasks, setTasks] = useState<any[]>([]);
   const [records, setRecords] = useState<RecordItem[]>([]);
@@ -530,6 +532,17 @@ function StudentDashboard() {
                 </CardContent>
               </Card>
             </div>
+            {st.byKnowledgePoint && st.byKnowledgePoint.length > 0 && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="font-bold text-foreground">能力雷达图</CardTitle>
+                  <CardDescription className="text-xs text-muted-foreground">各知识点正确率一览，越满说明掌握越好</CardDescription>
+                </CardHeader>
+                <CardContent className="flex justify-center">
+                  <RadarChart data={st.byKnowledgePoint.map((k: any) => ({ label: k.name, value: k.accuracy }))} />
+                </CardContent>
+              </Card>
+            )}
           </TabsContent>
 
           <TabsContent value="wrong" className="space-y-4">
@@ -546,6 +559,10 @@ function StudentDashboard() {
 
           <TabsContent value="resources" className="space-y-4">
             <ResourcesTab />
+          </TabsContent>
+
+          <TabsContent value="projects" className="space-y-4">
+            <ProjectsTab />
           </TabsContent>
         </Tabs>
       </div>
@@ -574,6 +591,57 @@ function StatBar({ label, correct, total }: { label: string; correct: number; to
       </div>
       <Progress value={pct} className="h-2.5" />
     </div>
+  );
+}
+
+function RadarChart({ data }: { data: { label: string; value: number }[] }) {
+  const size = 260;
+  const cx = size / 2;
+  const cy = size / 2;
+  const maxR = 90;
+  const n = data.length;
+  if (n < 3) return <p className="py-8 text-center text-sm text-muted-foreground">至少需要 3 个知识点才能画雷达图</p>;
+  const angle = (i: number) => (Math.PI * 2 * i) / n - Math.PI / 2;
+  const point = (i: number, r: number) => [cx + Math.cos(angle(i)) * r, cy + Math.sin(angle(i)) * r];
+  const rings = [25, 50, 75, 100];
+  const dataPoints = data.map((d, i) => {
+    const r = (Math.max(0, Math.min(100, d.value)) / 100) * maxR;
+    return point(i, r);
+  });
+  const dataPath = dataPoints.map((p) => `${p[0]},${p[1]}`).join(" ");
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+      {rings.map((ring) => {
+        const pts = data.map((_, i) => point(i, (ring / 100) * maxR).join(",")).join(" ");
+        return <polygon key={ring} points={pts} fill="none" stroke="#e2e8f0" strokeWidth={1} />;
+      })}
+      {data.map((_, i) => {
+        const [x, y] = point(i, maxR);
+        return <line key={i} x1={cx} y1={cy} x2={x} y2={y} stroke="#e2e8f0" strokeWidth={1} />;
+      })}
+      <polygon points={dataPath} fill="rgba(255,122,69,0.15)" stroke="#ff7a45" strokeWidth={2} />
+      {dataPoints.map((p, i) => (
+        <circle key={i} cx={p[0]} cy={p[1]} r={3} fill="#ff7a45" />
+      ))}
+      {data.map((d, i) => {
+        const [x, y] = point(i, maxR + 18);
+        const anchor = Math.abs(x - cx) < 10 ? "middle" : x > cx ? "start" : "end";
+        return (
+          <text key={i} x={x} y={y} textAnchor={anchor as "middle" | "start" | "end"} className="fill-slate-600 text-[10px] font-bold">
+            {d.label}
+          </text>
+        );
+      })}
+      {data.map((d, i) => {
+        const r = (Math.max(0, Math.min(100, d.value)) / 100) * maxR;
+        const [x, y] = point(i, r);
+        return (
+          <text key={`v${i}`} x={x} y={y - 6} textAnchor="middle" className="fill-slate-400 text-[9px]">
+            {d.value}%
+          </text>
+        );
+      })}
+    </svg>
   );
 }
 
@@ -611,7 +679,7 @@ function LeaderboardTab({ studentId }: { studentId?: number }) {
       <CardHeader>
         <CardTitle className="text-lg font-bold text-foreground">🏆 班级排行榜</CardTitle>
         <CardDescription className="text-xs text-muted-foreground">
-          {data.className || "本班"} · 按答对题数排名，同样多看掌握题数和积分
+          {data.className || "本班"} · 按答对题数排名，题数相同看正确率
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -648,6 +716,140 @@ function LeaderboardTab({ studentId }: { studentId?: number }) {
                 </div>
               );
             })}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/* =================== 项目实战 =================== */
+function ProjectsTab() {
+  const [selected, setSelected] = useState<Project | null>(null);
+  const [langFilter, setLangFilter] = useState<string>("all");
+
+  if (selected) {
+    const langColor = PROJECT_LANG_COLOR[selected.language];
+    return (
+      <Card>
+        <CardHeader>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => setSelected(null)}
+              className="rounded-lg bg-slate-100 px-3 py-1.5 text-sm font-bold text-slate-600 hover:bg-slate-200"
+            >
+              ← 返回列表
+            </button>
+          </div>
+          <div className="mt-2 flex items-center gap-3">
+            <span className="text-4xl">{selected.icon}</span>
+            <div>
+              <CardTitle className="text-xl font-black text-foreground">{selected.title}</CardTitle>
+              <div className="mt-1 flex items-center gap-2">
+                <span
+                  className="rounded-full px-2 py-0.5 text-xs font-bold text-white"
+                  style={{ background: langColor }}
+                >
+                  {PROJECT_LANG_LABEL[selected.language]}
+                </span>
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-700">
+                  {PROJECT_DIFF_LABEL[selected.difficulty]}
+                </span>
+              </div>
+            </div>
+          </div>
+          <CardDescription className="mt-2 text-sm leading-6 text-slate-600">{selected.summary}</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {selected.steps.map((step, i) => (
+            <div key={i} className="rounded-2xl border border-slate-200 p-4">
+              <div className="flex items-center gap-2">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-orange-500 text-sm font-black text-white">
+                  {i + 1}
+                </span>
+                <h4 className="font-bold text-slate-800">{step.title}</h4>
+              </div>
+              <p className="mt-2 text-sm leading-6 text-slate-600">{step.desc}</p>
+              {step.code && (
+                <pre className="mt-3 overflow-x-auto rounded-xl bg-slate-900 p-4 text-sm leading-6 text-slate-100">
+                  <code className="font-mono">{step.code}</code>
+                </pre>
+              )}
+              {step.tip && (
+                <div className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-700">
+                  <span className="font-bold">提示：</span>{step.tip}
+                </div>
+              )}
+            </div>
+          ))}
+          {selected.challenge && (
+            <div className="rounded-2xl bg-gradient-to-br from-emerald-50 to-green-50 p-4">
+              <p className="text-sm font-black text-emerald-700">🏆 挑战任务</p>
+              <p className="mt-1 text-sm leading-6 text-emerald-600">{selected.challenge}</p>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    );
+  }
+
+  const filtered = langFilter === "all" ? PROJECTS : PROJECTS.filter((p) => p.language === langFilter);
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-lg font-bold text-foreground">🚀 项目实战</CardTitle>
+        <CardDescription className="text-xs text-muted-foreground">
+          跟着步骤动手做，把学到的知识用起来！每个项目都有完整代码和挑战任务。
+        </CardDescription>
+        <div className="mt-3 flex gap-1.5">
+          {[["all", "全部"], ["python", "Python"], ["cpp", "C++"]].map(([val, label]) => (
+            <button
+              key={val}
+              onClick={() => setLangFilter(val)}
+              className={`rounded-full px-3 py-1.5 text-xs font-bold transition ${
+                langFilter === val ? "bg-orange-500 text-white" : "bg-orange-50 text-slate-600 border border-orange-100"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </CardHeader>
+      <CardContent>
+        {filtered.length === 0 ? (
+          <p className="rounded-2xl bg-muted p-8 text-center text-sm text-muted-foreground">
+            这个分类下还没有项目教程，敬请期待～
+          </p>
+        ) : (
+          <div className="grid gap-4 md:grid-cols-2">
+            {filtered.map((p) => (
+              <button
+                key={p.id}
+                onClick={() => setSelected(p)}
+                className="group rounded-2xl border border-slate-200 p-4 text-left transition hover:border-orange-300 hover:shadow-md"
+              >
+                <div className="flex items-start gap-3">
+                  <span className="text-3xl">{p.icon}</span>
+                  <div className="flex-1">
+                    <h4 className="font-bold text-slate-800 group-hover:text-orange-600">{p.title}</h4>
+                    <div className="mt-1 flex items-center gap-2">
+                      <span
+                        className="rounded-full px-2 py-0.5 text-[10px] font-bold text-white"
+                        style={{ background: PROJECT_LANG_COLOR[p.language] }}
+                      >
+                        {PROJECT_LANG_LABEL[p.language]}
+                      </span>
+                      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-700">
+                        {PROJECT_DIFF_LABEL[p.difficulty]}
+                      </span>
+                      <span className="text-[10px] text-slate-400">{p.steps.length} 步</span>
+                    </div>
+                    <p className="mt-2 line-clamp-2 text-xs leading-5 text-slate-500">{p.summary}</p>
+                  </div>
+                </div>
+              </button>
+            ))}
           </div>
         )}
       </CardContent>

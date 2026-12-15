@@ -67,22 +67,37 @@ export function CodeEditor({
     }
   };
 
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Tab") {
+      e.preventDefault();
+      const ta = e.currentTarget;
+      const start = ta.selectionStart;
+      const end = ta.selectionEnd;
+      const newVal = value.substring(0, start) + "    " + value.substring(end);
+      onChange(newVal);
+      requestAnimationFrame(() => {
+        ta.selectionStart = ta.selectionEnd = start + 4;
+      });
+    }
+  };
+
   return (
     <div className="relative h-full min-h-[240px] w-full overflow-hidden rounded-xl bg-slate-950">
       <div
         ref={preRef}
         aria-hidden
-        className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre bg-slate-950 p-4 font-mono text-[14px] leading-6 text-transparent"
+        className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre-wrap break-words bg-slate-950 p-4 font-mono text-[14px] leading-6 text-transparent"
       />
       <textarea
         ref={taRef}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onScroll={syncScroll}
+        onKeyDown={handleKeyDown}
         spellCheck={false}
         autoCapitalize="off"
         autoCorrect="off"
-        className="relative z-10 h-full w-full resize-none whitespace-pre overflow-auto bg-transparent p-4 font-mono text-[14px] leading-6 text-slate-100 caret-sky-400 outline-none"
+        className="relative z-10 h-full w-full resize-none whitespace-pre-wrap break-words overflow-auto bg-transparent p-4 font-mono text-[14px] leading-6 text-slate-100 caret-sky-400 outline-none"
         placeholder="在这里写代码……"
       />
     </div>

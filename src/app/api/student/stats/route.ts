@@ -27,6 +27,12 @@ export async function GET(request: NextRequest) {
       total: d.total,
       correct: d.correct,
     }));
+  const byKnowledgePoint = (stats.byKnowledgePoint || []).map((k) => ({
+    name: k.kp,
+    total: k.total,
+    correct: k.correct,
+    accuracy: k.accuracy,
+  }));
   return NextResponse.json({
     total: stats.total,
     correct: stats.correct,
@@ -35,6 +41,7 @@ export async function GET(request: NextRequest) {
       : 0,
     byType,
     byDifficulty,
+    byKnowledgePoint,
     done: done.length,
   });
 }

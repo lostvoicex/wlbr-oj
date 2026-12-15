@@ -89,6 +89,7 @@ const mockQuestions: any[] = [
     answer: "重复执行",
     analysis: "「重复执行」积木可以让其中的指令反复运行，是循环结构。",
     visibility: "public",
+    category: "基础概念",
     submit_count: 18,
     correct_count: 15,
     exam_ref: "",
@@ -109,6 +110,7 @@ const mockQuestions: any[] = [
     answer: "正确",
     analysis: "Python 使用缩进来表示代码块，缩进错误会改变程序逻辑甚至报错。",
     visibility: "public",
+    category: "基础语法",
     submit_count: 16,
     correct_count: 14,
     exam_ref: "",
@@ -129,6 +131,7 @@ const mockQuestions: any[] = [
     answer: "55",
     analysis: "可以使用 sum(range(1, 11))，或使用 for 循环累加。",
     visibility: "public",
+    category: "算法入门",
     submit_count: 12,
     correct_count: 8,
     exam_ref: "",
@@ -149,6 +152,7 @@ const mockQuestions: any[] = [
     answer: "如果...那么|如果...那么...否则",
     analysis: "前两个积木会根据条件选择执行路径；后两个分别属于循环和顺序结构。",
     visibility: "private",
+    category: "逻辑思维",
     submit_count: 10,
     correct_count: 6,
     exam_ref: "",
@@ -169,6 +173,7 @@ const mockQuestions: any[] = [
     answer: "cout",
     analysis: "cout 是 C++ 标准输出流对象，通常配合 << 使用。",
     visibility: "private",
+    category: "基础语法",
     submit_count: 9,
     correct_count: 7,
     exam_ref: "",
@@ -689,6 +694,7 @@ export class MockStore {
       accuracy: total ? Math.round((correct / total) * 100) : 0,
       byType,
       byDifficulty,
+      byKnowledgePoint: kpRows,
       weakPoints,
       strongPoints,
       rank: rank || null,
@@ -981,7 +987,7 @@ export class MockStore {
         accuracy: rows.length ? Math.round((correct / rows.length) * 100) : 0,
         points,
       };
-    }).sort((a, b) => b.correct - a.correct || b.done - a.done || b.points - a.points);
+    }).sort((a, b) => b.correct - a.correct || b.accuracy - a.accuracy || b.done - a.done || b.points - a.points);
     return ranked.slice(0, limit).map((r, i) => ({ ...r, rank: i + 1 }));
   }
 

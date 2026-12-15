@@ -95,6 +95,33 @@ export default function AssignmentExamPage({
     if (aid) load();
   }, [aid, load]);
 
+  // P1-6: 进度保存到 localStorage，刷新不丢
+  const saveKey = aid && st ? `oj_assign_${aid}_${st.id}` : "";
+  useEffect(() => {
+    if (!saveKey) return;
+    try {
+      const data = { pick, multiPick, code, lang, stdinInput, idx, solved };
+      localStorage.setItem(saveKey, JSON.stringify(data));
+    } catch {}
+  }, [saveKey, pick, multiPick, code, lang, stdinInput, idx, solved]);
+
+  useEffect(() => {
+    if (!saveKey) return;
+    try {
+      const raw = localStorage.getItem(saveKey);
+      if (!raw) return;
+      const data = JSON.parse(raw);
+      if (data.pick) setPick(data.pick);
+      if (data.multiPick) setMultiPick(data.multiPick);
+      if (data.code) setCode(data.code);
+      if (data.lang) setLang(data.lang);
+      if (data.stdinInput) setStdinInput(data.stdinInput);
+      if (typeof data.idx === "number") setIdx(data.idx);
+      if (data.solved) setSolved(data.solved);
+    } catch {}
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [saveKey]);
+
   if (!ready)
     return (
       <main className="min-h-screen bg-slate-50 p-6 text-center text-slate-400">
