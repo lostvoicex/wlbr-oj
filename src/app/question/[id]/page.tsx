@@ -516,9 +516,12 @@ export default function AnswerPage() {
                       </Button>
                     </>
                   )}
-                  {q.type === "judge" && (
-                    <>
-                      {["true", "false"].map((v) => (
+                  {q.type === "judge" && (() => {
+                    const isJudgeCorrect = (v: string) => {
+                      if (v === "true") return ["true", "正确", "对"].includes(correctKey);
+                      return ["false", "错误", "错"].includes(correctKey);
+                    };
+                    return ["true", "false"].map((v) => (
                         <Button
                           key={v}
                           variant={correct !== null
@@ -536,15 +539,16 @@ export default function AnswerPage() {
                                 ? correct
                                   ? "border-brand-400 bg-brand-50 text-brand-700"
                                   : "border-amber-400 bg-amber-50 text-amber-700"
-                                : "border-border bg-muted/50 text-muted"
+                                : isJudgeCorrect(v)
+                                  ? "border-green-400 bg-green-50 text-green-700"
+                                  : "border-border bg-muted/50 text-muted"
                               : "border-border bg-background hover:border-brand/50"
                           }`}
                         >
                           {v === "true" ? "✅ 对" : "❌ 错"}
                         </Button>
-                      ))}
-                    </>
-                  )}
+                      ));
+                  })()}
                 </div>
                 {!isMobile && correct === null && (q.type === "choice" || q.type === "multi" || q.type === "judge") && (
                   <p className="mt-2 text-right text-xs text-muted-foreground">
@@ -711,7 +715,7 @@ export default function AnswerPage() {
                 </p>
                 {q.type !== "program" && correctKey && (
                   <p className="mt-2 font-bold text-brand-600">
-                    正确答案：{q.type === "judge" ? (correctKey === "true" ? "正确" : "错误") : correctKey}
+                    正确答案：{q.type === "judge" ? (["true", "正确", "对"].includes(correctKey) ? "正确" : "错误") : correctKey}
                   </p>
                 )}
                 <p className="mt-1 whitespace-pre-wrap text-muted-foreground">

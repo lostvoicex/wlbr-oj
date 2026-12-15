@@ -610,7 +610,7 @@ export default function AssignmentExamPage({
                         </div>
                       )}
                       {sub[cur.id].correctAnswer && (
-                        <div className="mt-1 font-bold">正确答案：{cur.type === "judge" ? (sub[cur.id].correctAnswer === "true" ? "正确" : "错误") : formatObjectiveAnswer(cur.type, String(sub[cur.id].correctAnswer))}</div>
+                        <div className="mt-1 font-bold">正确答案：{cur.type === "judge" ? (["true", "正确", "对"].includes(String(sub[cur.id].correctAnswer)) ? "正确" : "错误") : formatObjectiveAnswer(cur.type, String(sub[cur.id].correctAnswer))}</div>
                       )}
                     </>
                   ) : (
