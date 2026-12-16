@@ -385,9 +385,12 @@ export default function AssignmentExamPage({
                   {(cur.options || []).map((opt, i) => {
                     const letter = String.fromCharCode(65 + i);
                     const sel = pick[cur.id] === letter;
+                    // correctAnswer 是选项文本，需匹配 options 转为字母
+                    const correctText = String(sub[cur.id]?.correctAnswer || "").trim().toUpperCase();
+                    const isCorrectOpt = correctText === String(opt).trim().toUpperCase();
                     const isRight =
-                      sub[cur.id]?.correctAnswer === letter ||
-                      sub[cur.id]?.solved;
+                      isCorrectOpt ||
+                      (sub[cur.id]?.solved && sel);
                     const wrongSel =
                       sel && sub[cur.id] && !sub[cur.id].correct;
                     return (
@@ -425,7 +428,17 @@ export default function AssignmentExamPage({
                   {(cur.options || []).map((opt, i) => {
                     const letter = String.fromCharCode(65 + i);
                     const selected = (multiPick[cur.id] || []).includes(letter);
-                    const answerKey = String(sub[cur.id]?.correctAnswer || "").split(/[,，、\s]+/).filter(Boolean);
+                    // correctAnswer 可能是 "A,C" 或 "选项1|选项2"，需统一转为字母匹配
+                    const rawAns = String(sub[cur.id]?.correctAnswer || "");
+                    let answerKey: string[] = [];
+                    if (/^[A-Z](,[A-Z])*$/.test(rawAns.toUpperCase().replace(/\s/g, ""))) {
+                      // 已经是字母格式 A,C
+                      answerKey = rawAns.toUpperCase().replace(/\s/g, "").split(",").filter(Boolean);
+                    } else {
+                      // 文本格式，匹配 options 转字母
+                      const parts = rawAns.split(/[,，、|]/).map(s => s.trim().toUpperCase()).filter(Boolean);
+                      answerKey = (cur.options || []).map((o, idx) => parts.includes(String(o).trim().toUpperCase()) ? String.fromCharCode(65 + idx) : null).filter(Boolean) as string[];
+                    }
                     const isAnswer = answerKey.includes(letter);
                     const wrongSelected = selected && sub[cur.id]?.ok && !sub[cur.id]?.correct && !isAnswer;
                     return <button key={letter} type="button" disabled={!!sub[cur.id]?.ok}

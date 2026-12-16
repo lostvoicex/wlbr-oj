@@ -10,7 +10,7 @@ import { AiTutor } from "@/components/ai-tutor";
 import { api } from "@/lib/client";
 import { FetchError } from "@/components/error-boundary";
 import { BrandLogo, BRAND_NAME } from "@/components/brand";
-import { normalizeAnswer } from "@/lib/answers";
+import { normalizeAnswer, normalizeMultiAnswer } from "@/lib/answers";
 import {
   Card,
   CardContent,
@@ -357,7 +357,28 @@ export default function AnswerPage() {
     }
   }
 
-  const correctLetters = normalizeAnswer(correctKey, q.type);
+  // 将正确答案文本转换为选项字母，用于高亮正确选项
+  const correctLetters = (() => {
+    if (!correctKey) return [] as string[];
+    if (q.type === "multi") {
+      // 多选答案可能是 "A,C" 或 "选项1|选项2"
+      const normalized = normalizeMultiAnswer(correctKey);
+      if (normalized) return normalized.split(",").filter(Boolean);
+      // 尝试文本匹配
+      const parts = correctKey.split(/[,，、|]/).map(s => s.trim().toUpperCase()).filter(Boolean);
+      return (q.options || []).map((opt, i) => parts.includes(String(opt).toUpperCase()) ? "ABCD"[i] : null).filter(Boolean) as string[];
+    }
+    if (q.type === "judge") {
+      return normalizeAnswer(correctKey, q.type);
+    }
+    // 单选：correctKey 是选项文本，需匹配 options 转为字母
+    const upperKey = correctKey.trim().toUpperCase();
+    const idx = (q.options || []).findIndex(opt => String(opt).trim().toUpperCase() === upperKey);
+    if (idx >= 0) return ["ABCD"[idx]];
+    // 可能直接就是字母
+    if (/^[A-Z]$/i.test(correctKey.trim())) return [correctKey.trim().toUpperCase()];
+    return [correctKey];
+  })();
 
   return (
     <main className="min-h-screen bg-background pb-24">

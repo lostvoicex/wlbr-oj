@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getStore, canStudentSeeQuestion } from "@/lib/db";
 import { requireStudentAuth } from "@/lib/auth";
-import { checkObjectiveAnswer, normalizeMultiAnswer } from "@/lib/answers";
+import { checkObjectiveAnswer } from "@/lib/answers";
 
 /** 单选/多选/判断统一判分；多选按选项集合严格比对。 */
 export async function POST(request: NextRequest) {
@@ -25,9 +25,36 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: false, error: "题型不支持" });
   }
 
-  const submitted = q.type === "multi" ? normalizeMultiAnswer(answer) : String(answer).trim();
+  // 统一将提交的字母(A/B/C)转换为选项文本，数据库答案可能存文本也可能存字母
+  const opts = q.options || [];
+  const letterToText = (letter: string): string => {
+    if (/^[A-Z]$/i.test(letter)) {
+      const idx = letter.toUpperCase().charCodeAt(0) - 65;
+      return idx < opts.length ? opts[idx] : letter;
+    }
+    return letter;
+  };
+
+  let submitted: string;
+  let isCorrect: boolean;
+  if (q.type === "multi") {
+    // 提交的是字母数组如 ["A","C"]，转为选项文本集合
+    const submittedArr = Array.isArray(answer) ? answer : String(answer).split(/[,，、|]/);
+    const submittedTexts = submittedArr.map(a => letterToText(String(a).trim())).filter(Boolean);
+    submitted = submittedTexts.sort().join("|");
+    // 数据库答案可能是 "选项1|选项2" 或 "A,C"
+    const expectedTexts = q.answer.split(/[,，、|]/).map((a: string) => letterToText(a.trim())).filter(Boolean).sort().join("|");
+    isCorrect = submitted === expectedTexts;
+  } else if (q.type === "choice") {
+    const raw = String(answer).trim();
+    submitted = letterToText(raw);
+    isCorrect = submitted.trim().toUpperCase() === q.answer.trim().toUpperCase();
+  } else {
+    // judge
+    submitted = String(answer).trim();
+    isCorrect = checkObjectiveAnswer("judge", submitted, q.answer);
+  }
   if (!submitted) return NextResponse.json({ ok: false, error: q.type === "multi" ? "请至少选择一个选项" : "请先作答" });
-  const isCorrect = checkObjectiveAnswer(q.type, submitted, q.answer);
   if (assignmentId) {
     const allowed = await store.studentCanAccessAssignment(Number(studentId), Number(assignmentId));
     const items = allowed ? await store.getAssignmentItems(Number(assignmentId)) : [];
