@@ -385,9 +385,10 @@ export default function AssignmentExamPage({
                   {(cur.options || []).map((opt, i) => {
                     const letter = String.fromCharCode(65 + i);
                     const sel = pick[cur.id] === letter;
-                    // correctAnswer 是选项文本，需匹配 options 转为字母
-                    const correctText = String(sub[cur.id]?.correctAnswer || "").trim().toUpperCase();
-                    const isCorrectOpt = correctText === String(opt).trim().toUpperCase();
+                    // correctAnswer 可能是字母(A) 或选项文本，两种都匹配
+                    const correctRaw = String(sub[cur.id]?.correctAnswer || "").trim().toUpperCase();
+                    const isCorrectOpt = correctRaw === letter ||
+                      correctRaw === String(opt).trim().toUpperCase();
                     const isRight =
                       isCorrectOpt ||
                       (sub[cur.id]?.solved && sel);
@@ -623,7 +624,33 @@ export default function AssignmentExamPage({
                         </div>
                       )}
                       {sub[cur.id].correctAnswer && (
-                        <div className="mt-1 font-bold">正确答案：{cur.type === "judge" ? (["true", "正确", "对"].includes(String(sub[cur.id].correctAnswer)) ? "正确" : "错误") : formatObjectiveAnswer(cur.type, String(sub[cur.id].correctAnswer))}</div>
+                        <div className="mt-1 font-bold">
+                          正确答案：{(() => {
+                            const ans = String(sub[cur.id].correctAnswer);
+                            if (cur.type === "judge") {
+                              return ["true", "正确", "对"].includes(ans) ? "正确" : "错误";
+                            }
+                            if (cur.type === "choice") {
+                              // 如果是字母，转为选项文本
+                              if (/^[A-Z]$/i.test(ans.trim()) && cur.options) {
+                                const idx = ans.trim().toUpperCase().charCodeAt(0) - 65;
+                                return idx < cur.options.length ? cur.options[idx] : ans;
+                              }
+                              return ans;
+                            }
+                            if (cur.type === "multi") {
+                              // 如果是 "A,C" 格式，转为选项文本
+                              if (/^[A-Z](,[A-Z])*$/.test(ans.replace(/\s/g, "").toUpperCase())) {
+                                return ans.split(/[,，、|]/).map((a: string) => {
+                                  const idx = a.trim().toUpperCase().charCodeAt(0) - 65;
+                                  return cur.options && idx < cur.options.length ? cur.options[idx] : a;
+                                }).join("、");
+                              }
+                              return formatObjectiveAnswer(cur.type, ans);
+                            }
+                            return ans;
+                          })()}
+                        </div>
                       )}
                     </>
                   ) : (

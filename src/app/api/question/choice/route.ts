@@ -25,30 +25,41 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: false, error: "题型不支持" });
   }
 
-  // 统一将提交的字母(A/B/C)转换为选项文本，数据库答案可能存文本也可能存字母
+  // 数据库答案格式不统一：可能存字母(A) 也可能存选项文本(重复执行)
+  // 前端提交格式也不统一：单选发字母(A) 多选发字母数组 判断发(true/false)
+  // 策略：统一归一化为大写字母(A/B/C) 再比较
   const opts = q.options || [];
-  const letterToText = (letter: string): string => {
-    if (/^[A-Z]$/i.test(letter)) {
-      const idx = letter.toUpperCase().charCodeAt(0) - 65;
-      return idx < opts.length ? opts[idx] : letter;
+
+  // 将任意值转换为选项字母 (A/B/C/D)，如果不能转换则返回原值大写
+  const toLetter = (val: string): string => {
+    const v = val.trim().toUpperCase();
+    if (/^[A-Z]$/.test(v)) return v; // 已经是字母
+    // 尝试匹配 options 文本
+    for (let i = 0; i < opts.length; i++) {
+      if (String(opts[i]).trim().toUpperCase() === v) return String.fromCharCode(65 + i);
     }
-    return letter;
+    return v;
   };
 
   let submitted: string;
   let isCorrect: boolean;
   if (q.type === "multi") {
-    // 提交的是字母数组如 ["A","C"]，转为选项文本集合
+    // 提交的是字母数组如 ["A","C"] 或字符串 "A,C"
     const submittedArr = Array.isArray(answer) ? answer : String(answer).split(/[,，、|]/);
-    const submittedTexts = submittedArr.map(a => letterToText(String(a).trim())).filter(Boolean);
-    submitted = submittedTexts.sort().join("|");
-    // 数据库答案可能是 "选项1|选项2" 或 "A,C"
-    const expectedTexts = q.answer.split(/[,，、|]/).map((a: string) => letterToText(a.trim())).filter(Boolean).sort().join("|");
-    isCorrect = submitted === expectedTexts;
+    const submittedLetters = submittedArr.map((a: string) => toLetter(String(a))).filter(Boolean).sort().join(",");
+    // 数据库答案可能是 "A,C" 或 "选项1|选项2"
+    const expectedLetters = q.answer.split(/[,，、|]/).map((a: string) => toLetter(a)).filter(Boolean).sort().join(",");
+    submitted = submittedLetters;
+    isCorrect = submittedLetters === expectedLetters;
   } else if (q.type === "choice") {
     const raw = String(answer).trim();
-    submitted = letterToText(raw);
-    isCorrect = submitted.trim().toUpperCase() === q.answer.trim().toUpperCase();
+    submitted = raw;
+    // 统一转为字母比较
+    const submittedLetter = toLetter(raw);
+    const expectedLetter = toLetter(q.answer);
+    // 字母直接比，文本也兜底比
+    isCorrect = submittedLetter === expectedLetter ||
+                raw.trim().toUpperCase() === q.answer.trim().toUpperCase();
   } else {
     // judge
     submitted = String(answer).trim();
