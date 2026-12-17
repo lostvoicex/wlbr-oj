@@ -174,14 +174,14 @@ const adminReq = (url: string) => {
 /* ============================= 教学记录（管理员筛选） ============================= */
 function ArchivePanel() {
   const [teachers, setTeachers] = useState<{ id: number; name: string }[]>([]);
-  const [sel, setSel] = useState("");
+  const [sel, setSel] = useState("all");
   const [data, setData] = useState<{ generated: any[]; assignments: any[] } | null>(null);
   const [state, setState] = useState<"loading" | "ok" | "err">("loading");
 
   const load = useCallback(async () => {
     setState("loading");
     try {
-      const r = await adminReq(`/api/admin/overview/archive?teacherId=${sel || ""}`);
+      const r = await adminReq(`/api/admin/overview/archive?teacherId=${sel && sel !== "all" ? sel : ""}`);
       if (r?.ok) {
         const d = r.data && typeof r.data === "object" ? r.data : r;
         setData({
@@ -215,7 +215,7 @@ function ArchivePanel() {
         <Select value={sel} onValueChange={setSel}>
           <SelectTrigger className="w-[200px]"><SelectValue placeholder="全部老师" /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="">全部老师</SelectItem>
+            <SelectItem value="all">全部老师</SelectItem>
             {teachers.map((t) => (
               <SelectItem key={t.id} value={String(t.id)}>{t.name}</SelectItem>
             ))}

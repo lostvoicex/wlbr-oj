@@ -93,8 +93,8 @@ export default function TeacherAssignmentsPage() {
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [questions, setQuestions] = useState<QuestionItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [classFilter, setClassFilter] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
+  const [classFilter, setClassFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState("all");
   const [showCreateDialog, setShowCreateDialog] = useState(false);
   const [editingAssignment, setEditingAssignment] = useState<Assignment | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -116,7 +116,7 @@ export default function TeacherAssignmentsPage() {
     setLoading(true);
     try {
       const [assignRes, classRes, quesRes] = await Promise.all([
-        fetch(`/api/teacher/assignments${classFilter ? `?classId=${classFilter}` : ""}`, { credentials: "include" }),
+        fetch(`/api/teacher/assignments${classFilter && classFilter !== "all" ? `?classId=${classFilter}` : ""}`, { credentials: "include" }),
         fetch("/api/teacher/classes", { credentials: "include" }),
         fetch("/api/teacher/questions?onlyNew=1", { credentials: "include" }),
       ]);
@@ -275,7 +275,7 @@ export default function TeacherAssignmentsPage() {
               <Select value={classFilter} onValueChange={setClassFilter}>
                 <SelectTrigger className="w-full sm:w-48"><SelectValue placeholder="全部班级" /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="">全部班级</SelectItem>
+                  <SelectItem value="all">全部班级</SelectItem>
                   {classes.map((c) => (
                     <SelectItem key={c.id} value={String(c.id)}>{c.name}</SelectItem>
                   ))}
@@ -284,7 +284,7 @@ export default function TeacherAssignmentsPage() {
               <Select value={statusFilter} onValueChange={setStatusFilter}>
                 <SelectTrigger className="w-full sm:w-40"><SelectValue placeholder="全部状态" /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="">全部</SelectItem>
+                  <SelectItem value="all">全部</SelectItem>
                   <SelectItem value="draft">草稿</SelectItem>
                   <SelectItem value="scheduled">定时发布</SelectItem>
                   <SelectItem value="published">进行中</SelectItem>

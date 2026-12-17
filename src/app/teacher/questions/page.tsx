@@ -73,10 +73,10 @@ export default function TeacherQuestionsPage() {
   const [questions, setQuestions] = useState<Question[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
-  const [typeFilter, setTypeFilter] = useState("");
-  const [difficultyFilter, setDifficultyFilter] = useState("");
-  const [languageFilter, setLanguageFilter] = useState("");
-  const [visibilityFilter, setVisibilityFilter] = useState("");
+  const [typeFilter, setTypeFilter] = useState("all");
+  const [difficultyFilter, setDifficultyFilter] = useState("all");
+  const [languageFilter, setLanguageFilter] = useState("all");
+  const [visibilityFilter, setVisibilityFilter] = useState("all");
 
   useEffect(() => {
     fetchQuestions();
@@ -87,10 +87,10 @@ export default function TeacherQuestionsPage() {
     try {
       const params = new URLSearchParams();
       if (search) params.set("q", search);
-      if (typeFilter) params.set("type", typeFilter);
-      if (difficultyFilter) params.set("difficulty", difficultyFilter);
-      if (languageFilter) params.set("language", languageFilter);
-      if (visibilityFilter) params.set("visibility", visibilityFilter);
+      if (typeFilter && typeFilter !== "all") params.set("type", typeFilter);
+      if (difficultyFilter && difficultyFilter !== "all") params.set("difficulty", difficultyFilter);
+      if (languageFilter && languageFilter !== "all") params.set("language", languageFilter);
+      if (visibilityFilter && visibilityFilter !== "all") params.set("visibility", visibilityFilter);
 
       const res = await fetch(`/api/teacher/questions?${params.toString()}`, { credentials: "include" });
       const data = await res.json();
@@ -238,7 +238,7 @@ export default function TeacherQuestionsPage() {
               <Select value={typeFilter} onValueChange={setTypeFilter}>
                 <SelectTrigger className="w-full sm:w-36"><SelectValue placeholder="题型" /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="">全部</SelectItem>
+                  <SelectItem value="all">全部</SelectItem>
                   <SelectItem value="choice">单选</SelectItem>
                   <SelectItem value="multi">多选</SelectItem>
                   <SelectItem value="judge">判断</SelectItem>
@@ -248,7 +248,7 @@ export default function TeacherQuestionsPage() {
               <Select value={difficultyFilter} onValueChange={setDifficultyFilter}>
                 <SelectTrigger className="w-full sm:w-36"><SelectValue placeholder="难度" /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="">全部</SelectItem>
+                  <SelectItem value="all">全部</SelectItem>
                   <SelectItem value="1">入门</SelectItem>
                   <SelectItem value="2">简单</SelectItem>
                   <SelectItem value="3">中等</SelectItem>
@@ -259,7 +259,7 @@ export default function TeacherQuestionsPage() {
               <Select value={languageFilter} onValueChange={setLanguageFilter}>
                 <SelectTrigger className="w-full sm:w-36"><SelectValue placeholder="语言" /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="">全部</SelectItem>
+                  <SelectItem value="all">全部</SelectItem>
                   <SelectItem value="cpp">C++</SelectItem>
                   <SelectItem value="python">Python</SelectItem>
                   <SelectItem value="both">双语</SelectItem>
@@ -268,7 +268,7 @@ export default function TeacherQuestionsPage() {
               <Select value={visibilityFilter} onValueChange={setVisibilityFilter}>
                 <SelectTrigger className="w-full sm:w-36"><SelectValue placeholder="可见性" /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="">全部</SelectItem>
+                  <SelectItem value="all">全部</SelectItem>
                   <SelectItem value="public">公开</SelectItem>
                   <SelectItem value="private">私有</SelectItem>
                 </SelectContent>

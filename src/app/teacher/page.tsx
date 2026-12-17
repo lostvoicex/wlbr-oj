@@ -1048,8 +1048,8 @@ function QuestionTab() {
   const [questions, setQuestions] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [filterType, setFilterType] = useState("");
-  const [filterDiff, setFilterDiff] = useState("");
+  const [filterType, setFilterType] = useState("all");
+  const [filterDiff, setFilterDiff] = useState("all");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const PAGE_SIZE = 20;
@@ -1058,8 +1058,8 @@ function QuestionTab() {
     setLoading(true);
     try {
       const params = new URLSearchParams({ page: String(page), size: String(PAGE_SIZE) });
-      if (filterType) params.set("type", filterType);
-      if (filterDiff) params.set("difficulty", filterDiff);
+      if (filterType && filterType !== "all") params.set("type", filterType);
+      if (filterDiff && filterDiff !== "all") params.set("difficulty", filterDiff);
       if (search) params.set("search", search);
       const r = await tapi<{ ok: boolean; questions?: any[]; total?: number; error?: string }>(`/api/teacher/questions?${params}`);
       if (r.ok) {
@@ -1091,7 +1091,7 @@ function QuestionTab() {
         <Select value={filterType} onValueChange={(v) => { setFilterType(v); setPage(1); }}>
           <SelectTrigger className="w-[160px]"><SelectValue placeholder="题目类型" /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="">全部类型</SelectItem>
+            <SelectItem value="all">全部类型</SelectItem>
             <SelectItem value="choice">单选</SelectItem>
             <SelectItem value="multi">多选</SelectItem>
             <SelectItem value="judge">判断</SelectItem>
@@ -1101,7 +1101,7 @@ function QuestionTab() {
         <Select value={filterDiff} onValueChange={(v) => { setFilterDiff(v); setPage(1); }}>
           <SelectTrigger className="w-[140px]"><SelectValue placeholder="难度" /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="">全部难度</SelectItem>
+            <SelectItem value="all">全部难度</SelectItem>
             {[1,2,3,4,5].map(d => <SelectItem key={d} value={String(d)}>★{d}</SelectItem>)}
           </SelectContent>
         </Select>

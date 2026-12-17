@@ -70,9 +70,9 @@ export default function AdminQuestionsPage() {
   const [error, setError] = useState("");
 
   // 筛选
-  const [fTeacher, setFTeacher] = useState("");
-  const [fType, setFType] = useState("");
-  const [fDiff, setFDiff] = useState("");
+  const [fTeacher, setFTeacher] = useState("all");
+  const [fType, setFType] = useState("all");
+  const [fDiff, setFDiff] = useState("all");
   const [fKw, setFKw] = useState("");
 
   useEffect(() => {
@@ -112,9 +112,9 @@ export default function AdminQuestionsPage() {
   }, [load]);
 
   const filtered = questions.filter((q) => {
-    if (fTeacher && q.teacherId !== Number(fTeacher)) return false;
-    if (fType && q.type !== fType) return false;
-    if (fDiff && q.difficulty !== Number(fDiff)) return false;
+    if (fTeacher && fTeacher !== "all" && q.teacherId !== Number(fTeacher)) return false;
+    if (fType && fType !== "all" && q.type !== fType) return false;
+    if (fDiff && fDiff !== "all" && q.difficulty !== Number(fDiff)) return false;
     if (fKw && !q.title.toLowerCase().includes(fKw.toLowerCase())) return false;
     return true;
   });
@@ -170,7 +170,7 @@ export default function AdminQuestionsPage() {
                 <Select value={fTeacher} onValueChange={setFTeacher}>
                   <SelectTrigger className="h-9 text-sm"><SelectValue placeholder="全部教师" /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="">全部教师</SelectItem>
+                    <SelectItem value="all">全部教师</SelectItem>
                     {teachers.map((t) => <SelectItem key={t.id} value={String(t.id)}>{t.name} (@{t.username})</SelectItem>)}
                   </SelectContent>
                 </Select>
@@ -180,7 +180,7 @@ export default function AdminQuestionsPage() {
                 <Select value={fType} onValueChange={setFType}>
                   <SelectTrigger className="h-9 text-sm"><SelectValue placeholder="全部题型" /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="">全部题型</SelectItem>
+                    <SelectItem value="all">全部题型</SelectItem>
                     <SelectItem value="choice">单选</SelectItem>
                     <SelectItem value="multi">多选</SelectItem>
                     <SelectItem value="judge">判断</SelectItem>
@@ -193,7 +193,7 @@ export default function AdminQuestionsPage() {
                 <Select value={fDiff} onValueChange={setFDiff}>
                   <SelectTrigger className="h-9 text-sm"><SelectValue placeholder="全部难度" /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="">全部难度</SelectItem>
+                    <SelectItem value="all">全部难度</SelectItem>
                     <SelectItem value="1">1 星</SelectItem>
                     <SelectItem value="2">2 星</SelectItem>
                     <SelectItem value="3">3 星</SelectItem>

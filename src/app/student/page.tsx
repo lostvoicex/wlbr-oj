@@ -1027,17 +1027,22 @@ function RewardsTab() {
             </Button>
           </div>
           {msg && <p className="mt-2 text-sm font-medium">{msg}</p>}
-          <div className="mt-3 flex gap-1">
-            {Array.from({ length: 7 }, (_, i) => {
-              const d = new Date();
-              d.setDate(d.getDate() - i);
-              const ds = d.toISOString().slice(0, 10);
-              return (
-                <div key={i} className={`flex h-8 w-8 items-center justify-center rounded-lg text-xs ${checkInDays.includes(ds) ? "bg-white/80 text-orange-500" : "bg-white/20"}`}>
-                  {d.getDate()}
-                </div>
-              );
-            })}
+          <div className="mt-4">
+            <p className="mb-2 text-xs opacity-80">最近 7 天签到</p>
+            <div className="flex flex-row flex-nowrap gap-2 overflow-x-auto">
+              {Array.from({ length: 7 }, (_, i) => {
+                const d = new Date();
+                d.setDate(d.getDate() - (6 - i));
+                const ds = d.toISOString().slice(0, 10);
+                const checked = checkInDays.includes(ds);
+                return (
+                  <div key={i} className={`flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded-lg text-xs font-bold ${checked ? "bg-white text-orange-500" : "bg-white/20 text-white/70"}`}>
+                    <span className="text-[10px] opacity-70">{["日","一","二","三","四","五","六"][d.getDay()]}</span>
+                    {d.getDate()}
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </CardContent>
       </Card>
@@ -1356,26 +1361,23 @@ function ResourcesTab() {
         <CardContent>
           <div className="space-y-5">
             {data.books.map((cat: any) => (
-              <div key={cat.level}>
-                <p className="mb-2 text-sm font-bold text-primary">{cat.level}</p>
-                <div className="grid gap-2 sm:grid-cols-2">
+              <div key={cat.level} className="space-y-2">
+                <p className="text-sm font-bold text-primary">{cat.level}</p>
+                <div className="grid gap-3 sm:grid-cols-2">
                   {cat.items.map((b: any) => (
-                    <Button
+                    <div
                       key={b.title}
-                      variant="outline"
                       onClick={() => setSelectedBook(b)}
-                      className="flex w-full items-start gap-2 rounded-xl p-3 text-left transition hover:border-primary/50 hover:shadow-sm"
+                      className="cursor-pointer rounded-xl border border-slate-200 bg-white p-4 transition hover:border-primary/50 hover:shadow-sm"
                     >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <p className="font-bold text-foreground">{b.title}</p>
-                          <Badge variant="secondary" className="bg-amber-100 text-amber-500">{b.difficulty}</Badge>
-                        </div>
-                        <p className="text-xs text-muted-foreground">作者：{b.author} · 适合：{b.ageRange}</p>
-                        <p className="mt-1 text-sm text-muted-foreground">{b.desc}</p>
-                        <p className="mt-1 text-xs text-primary">共 {b.chapters.length} 章 → 点击阅读</p>
+                      <div className="mb-1 flex items-center gap-2">
+                        <p className="font-bold leading-tight text-foreground">{b.title}</p>
+                        <Badge variant="secondary" className="shrink-0 bg-amber-100 text-amber-600">{b.difficulty}</Badge>
                       </div>
-                    </Button>
+                      <p className="text-xs leading-relaxed text-muted-foreground">作者：{b.author} · 适合：{b.ageRange}</p>
+                      <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{b.desc}</p>
+                      <p className="mt-2 text-xs font-medium text-primary">共 {b.chapters.length} 章 → 点击阅读</p>
+                    </div>
                   ))}
                 </div>
               </div>

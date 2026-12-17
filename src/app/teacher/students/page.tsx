@@ -52,8 +52,8 @@ export default function TeacherStudentsPage() {
   const [students, setStudents] = useState<Student[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
-  const [classFilter, setClassFilter] = useState("");
-  const [performanceFilter, setPerformanceFilter] = useState("");
+  const [classFilter, setClassFilter] = useState("all");
+  const [performanceFilter, setPerformanceFilter] = useState("all");
 
   useEffect(() => {
     fetchStudents();
@@ -63,8 +63,8 @@ export default function TeacherStudentsPage() {
     setLoading(true);
     try {
       const params = new URLSearchParams();
-      if (classFilter) params.set("classId", classFilter);
-      if (performanceFilter) params.set("performance", performanceFilter);
+      if (classFilter && classFilter !== "all") params.set("classId", classFilter);
+      if (performanceFilter && performanceFilter !== "all") params.set("performance", performanceFilter);
       if (search) params.set("q", search);
 
       const res = await fetch(`/api/teacher/students?${params.toString()}`, { credentials: "include" });
@@ -185,7 +185,7 @@ export default function TeacherStudentsPage() {
               <Select value={classFilter} onValueChange={setClassFilter}>
                 <SelectTrigger className="w-full sm:w-48"><SelectValue placeholder="全部班级" /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="">全部班级</SelectItem>
+                  <SelectItem value="all">全部班级</SelectItem>
                   {Array.from(new Set(students.map((s) => s.className))).map((name) => (
                     <SelectItem key={name} value={name}>{name}</SelectItem>
                   ))}
@@ -194,7 +194,7 @@ export default function TeacherStudentsPage() {
               <Select value={performanceFilter} onValueChange={setPerformanceFilter}>
                 <SelectTrigger className="w-full sm:w-40"><SelectValue placeholder="表现等级" /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="">全部</SelectItem>
+                  <SelectItem value="all">全部</SelectItem>
                   <SelectItem value="excellent">优秀 (≥80%)</SelectItem>
                   <SelectItem value="good">良好 (60-79%)</SelectItem>
                   <SelectItem value="weak">需关注 (&lt;60%)</SelectItem>
