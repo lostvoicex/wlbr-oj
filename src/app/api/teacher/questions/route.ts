@@ -12,7 +12,7 @@ export async function GET(request: NextRequest) {
     type: sp.get("type") || undefined,
     difficulty: sp.get("difficulty") ? Number(sp.get("difficulty")) : undefined,
     language: sp.get("language") || undefined,
-    knowledgePoint: sp.get("knowledge_point") || undefined,
+    knowledgePoint: sp.get("knowledge_point") || sp.get("kp") || undefined,
     examRef: sp.get("examRef") || undefined,
     keyword: sp.get("q") || undefined,
     onlyNew: sp.get("onlyNew") === "1",

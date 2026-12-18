@@ -725,7 +725,44 @@ export class MockStore {
     const students = mockStudents.filter((s) => s.class_id === Number(classId));
     const studentRows = await Promise.all(students.map(async (s) => {
       const stats = await this.studentStats(s.id);
-      return { studentId: s.id, name: s.name, total: stats.total, correct: stats.correct, accuracy: stats.accuracy };
+      const studentSubs = mockSubmissions.filter((sub) => sub.student_id === s.id);
+      const studentKpMap: Record<string, { total: number; correct: number }> = {};
+      for (const r of studentSubs) {
+        studentKpMap[r.knowledge_point] ||= { total: 0, correct: 0 };
+        studentKpMap[r.knowledge_point].total += 1;
+        studentKpMap[r.knowledge_point].correct += Number(r.is_correct);
+      }
+      const studentKnowledge = Object.entries(studentKpMap).map(([point, v]) => ({
+        knowledge_point: point,
+        accuracy: v.total ? Math.round((v.correct / v.total) * 100) : 0,
+        level: v.total && v.correct / v.total >= 0.8 ? "mastered" : v.total && v.correct / v.total >= 0.6 ? "learning" : v.total ? "weak" : "none",
+      }));
+      const mastered = studentKnowledge.filter((k) => k.level === "mastered").map((k) => k.knowledge_point);
+      const weak = studentKnowledge.filter((k) => k.level === "weak").map((k) => k.knowledge_point);
+      return {
+        studentId: s.id,
+        name: s.name,
+        total: stats.total,
+        correct: stats.correct,
+        accuracy: stats.accuracy,
+        totalSubmissions: stats.total,
+        timeline: studentSubs.length > 0 ? Object.entries(
+          studentSubs.reduce((acc: Record<string, { total: number; correct: number }>, sub) => {
+            const day = String(sub.created_at).slice(0, 10);
+            acc[day] ||= { total: 0, correct: 0 };
+            acc[day].total += 1;
+            acc[day].correct += Number(sub.is_correct);
+            return acc;
+          }, {})
+        ).map(([bucket, v]) => ({
+          bucket,
+          total: v.total,
+          accuracy: v.total ? Math.round((v.correct / v.total) * 100) : 0,
+        })).sort((a, b) => a.bucket.localeCompare(b.bucket)) : [],
+        knowledge: studentKnowledge,
+        mastered,
+        weak,
+      };
     }));
     const dateMap: Record<string, number> = {};
     const kpMap: Record<string, { total: number; correct: number }> = {};
@@ -736,11 +773,34 @@ export class MockStore {
       kpMap[r.knowledge_point].total += 1;
       kpMap[r.knowledge_point].correct += Number(r.is_correct);
     }
+    const totalSubs = studentRows.reduce((sum, s) => sum + s.total, 0);
+    const totalCorrect = studentRows.reduce((sum, s) => sum + s.correct, 0);
+    const accuracy = totalSubs ? Math.round((totalCorrect / totalSubs) * 1000) / 10 : 0;
+    const activeStudents = studentRows.filter((s) => s.total > 0).length;
+    const knowledgeList = Object.entries(kpMap).map(([point, v]) => ({ point, attempts: v.total, accuracy: v.total ? Math.round((v.correct / v.total) * 1000) / 10 : 0 }));
+    const masteredCount = knowledgeList.filter((k) => k.accuracy >= 80).length;
+    const weakCount = knowledgeList.filter((k) => k.accuracy > 0 && k.accuracy < 60).length;
+
     return {
       className: cls?.name || "",
       students: studentRows,
       submissionsByDate: Object.entries(dateMap).map(([date, count]) => ({ date, count })).sort((a, b) => a.date.localeCompare(b.date)),
-      knowledgePoints: Object.entries(kpMap).map(([point, v]) => ({ point, attempts: v.total, accuracy: v.total ? Math.round((v.correct / v.total) * 1000) / 10 : 0 })),
+      knowledgePoints: knowledgeList,
+      summary: {
+        totalSubmissions: totalSubs,
+        accuracy,
+        activeStudents,
+        masteredCount,
+        weakCount,
+      },
+      categoryDistribution: [
+        { category: "regular", total: totalSubs, accuracy: Math.round(accuracy) },
+      ],
+      classKnowledge: knowledgeList.map((k) => ({
+        knowledge_point: k.point,
+        accuracy: k.accuracy,
+        level: k.accuracy >= 80 ? "mastered" : k.accuracy >= 60 ? "learning" : k.accuracy > 0 ? "weak" : "none",
+      })),
     };
   }
 

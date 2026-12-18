@@ -77,7 +77,7 @@ export function AssignBlock({
         p.set("difficulty", String(filter.difficulty));
       if (filter.language && filter.language !== "all") p.set("language", filter.language);
       if (filter.examRef && filter.examRef !== "all") p.set("examRef", filter.examRef);
-      if (filter.kp && filter.kp !== "all") p.set("kp", filter.kp);
+      if (filter.kp && filter.kp !== "all") p.set("knowledge_point", filter.kp);
       if (filter.keyword && filter.keyword.trim()) p.set("q", filter.keyword.trim());
       const d = await tapi<any>(`/api/teacher/questions?${p.toString()}`);
       const questions = d.questions || [];
