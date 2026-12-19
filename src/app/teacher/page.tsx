@@ -290,8 +290,8 @@ function ScheduleCalendar({ classId }: { classId: number }) {
     (async () => {
       setLoading(true);
       try {
-        const r = await tapi<{ ok: boolean; tasks?: any[] }>(`/api/teacher/assignments?classId=${classId}`);
-        if (r.ok) setTasks(r.tasks || []);
+        const r = await tapi<{ ok: boolean; assignments?: any[] }>(`/api/teacher/assignments?classId=${classId}`);
+        if (r.ok) setTasks(r.assignments || []);
       } catch {}
       setLoading(false);
     })();
