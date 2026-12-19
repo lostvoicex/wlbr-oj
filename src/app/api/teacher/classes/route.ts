@@ -37,7 +37,26 @@ export async function POST(request: NextRequest) {
   if (!name) return NextResponse.json({ ok: false, error: "班级名不能为空" });
   const store = getStore();
   try {
-    const code = await store.genClassCode();
+    // 班级码：优先使用教师自定义的码；为空时由系统随机生成。
+    // 统一为纯 6 位数字，与学生端输入校验（/^\d{6}$/）保持一致，避免学生无法输入。
+    let code = String(body.code ?? "").trim();
+    if (code) {
+      if (!/^\d{6}$/.test(code)) {
+        return NextResponse.json(
+          { ok: false, error: "班级码需为 6 位纯数字，方便学生输入" },
+          { status: 400 },
+        );
+      }
+      const exists = await store.classByCode(code);
+      if (exists) {
+        return NextResponse.json(
+          { ok: false, error: "该班级码已被使用，请换一个" },
+          { status: 409 },
+        );
+      }
+    } else {
+      code = await store.genClassCode();
+    }
     const owned = await store.createClass(name, auth.id, code);
     return NextResponse.json({ ok: true, id: owned, code });
   } catch (e) {

@@ -434,7 +434,13 @@ export class MockStore {
     return true;
   }
   async genClassCode() {
-    return Math.random().toString(36).substring(2, 8).toUpperCase();
+    // 统一为纯 6 位数字：学生端输入框为数字键盘 + /^\d{6}$/ 校验，带字母会导致学生无法输入。
+    // 同时保证与现有班级码不重复。
+    for (let i = 0; i < 100; i++) {
+      const code = String(Math.floor(100000 + Math.random() * 900000));
+      if (!mockClasses.some((c) => c.code === code)) return code;
+    }
+    throw new Error("生成班级码失败，请重试");
   }
   async getClassName(classId: number) {
     return (await this.getClass(classId))?.name || "";

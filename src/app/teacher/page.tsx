@@ -897,7 +897,17 @@ function ClassTab() {
   const [cName, setCName] = useState("");
   const [cDesc, setCDesc] = useState("");
   const [cCode, setCCode] = useState("");
+  const [codeMode, setCodeMode] = useState<"random" | "custom">("random");
   const [formError, setFormError] = useState("");
+
+  // 生成 6 位纯数字班级码（与学生端数字键盘输入一致）
+  const randomCode = () => String(Math.floor(100000 + Math.random() * 900000));
+  const switchMode = (m: "random" | "custom") => {
+    setCodeMode(m);
+    setFormError("");
+    if (m === "random") setCCode(randomCode());
+    else setCCode("");
+  };
 
   const load = async () => {
     setLoading(true);
@@ -916,18 +926,23 @@ function ClassTab() {
 
   async function createClass() {
     setFormError("");
-    if (!cName.trim() || !cCode.trim()) {
-      setFormError("请填写班级名称和班级码");
+    if (!cName.trim()) {
+      setFormError("请填写班级名称");
+      return;
+    }
+    if (!/^\d{6}$/.test(cCode.trim())) {
+      setFormError("班级码需为 6 位纯数字，学生端用数字键盘输入");
       return;
     }
     try {
-      const r = await tapi<{ ok: boolean; class?: any; error?: string }>(
+      const r = await tapi<{ ok: boolean; code?: string; error?: string }>(
         "/api/teacher/classes",
         { method: "POST", body: JSON.stringify({ name: cName.trim(), code: cCode.trim(), description: cDesc.trim() }) }
       );
       if (r.ok) {
         setShowCreate(false);
         setCName(""); setCDesc(""); setCCode("");
+        window.alert(`班级创建成功！\n班级码：${r.code || cCode.trim()}\n请把班级码告诉学生，学生在首页输入即可加入。`);
         load();
       } else {
         setFormError(r.error || "创建失败");
@@ -955,7 +970,15 @@ function ClassTab() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-extrabold text-foreground">班级管理</h1>
-        <Button onClick={() => setShowCreate(true)} className="bg-primary text-primary-foreground hover:bg-primary/90">
+        <Button
+          onClick={() => {
+            setShowCreate(true);
+            setFormError("");
+            setCodeMode("random");
+            setCCode(randomCode());
+          }}
+          className="bg-primary text-primary-foreground hover:bg-primary/90"
+        >
           ＋ 创建班级
         </Button>
       </div>
@@ -966,16 +989,70 @@ function ClassTab() {
             <CardTitle className="text-lg">创建班级</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="class-name">班级名称 *</Label>
-                <Input id="class-name" value={cName} onChange={(e) => setCName(e.target.value)} placeholder="例如：2024秋季Python入门班" />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="class-code">班级码 (6位数字) *</Label>
-                <Input id="class-code" type="tel" inputMode="numeric" maxLength={6} value={cCode} onChange={(e) => setCCode(e.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="例如：481209" />
-              </div>
+            <div className="space-y-2">
+              <Label htmlFor="class-name">班级名称 *</Label>
+              <Input id="class-name" value={cName} onChange={(e) => setCName(e.target.value)} placeholder="例如：2024秋季Python入门班" />
             </div>
+
+            <div className="space-y-3">
+              <Label>班级码 *（学生凭此码登录，统一为 6 位纯数字）</Label>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => switchMode("random")}
+                  className={`flex-1 rounded-xl border px-4 py-2.5 text-sm font-medium transition-colors ${
+                    codeMode === "random"
+                      ? "border-primary bg-primary/10 text-primary"
+                      : "border-border bg-background text-muted-foreground hover:bg-accent"
+                  }`}
+                >
+                  🎲 随机生成
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchMode("custom")}
+                  className={`flex-1 rounded-xl border px-4 py-2.5 text-sm font-medium transition-colors ${
+                    codeMode === "custom"
+                      ? "border-primary bg-primary/10 text-primary"
+                      : "border-border bg-background text-muted-foreground hover:bg-accent"
+                  }`}
+                >
+                  ✏️ 自定义
+                </button>
+              </div>
+
+              {codeMode === "random" ? (
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-2">
+                    <Input
+                      id="class-code"
+                      readOnly
+                      value={cCode}
+                      className="text-center text-xl font-black tracking-[0.4em] bg-muted"
+                    />
+                    <Button type="button" variant="outline" onClick={() => setCCode(randomCode())}>
+                      换一个
+                    </Button>
+                  </div>
+                  <p className="text-xs text-muted-foreground">系统自动分配 6 位数字码，不满意可点「换一个」。</p>
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  <Input
+                    id="class-code"
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={cCode}
+                    onChange={(e) => setCCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                    placeholder="请输入 6 位纯数字，例如 481209"
+                    className="text-center text-xl font-black tracking-[0.4em]"
+                  />
+                  <p className="text-xs text-muted-foreground">自定义 6 位纯数字，若与现有班级重复会提示更换。</p>
+                </div>
+              )}
+            </div>
+
             <div className="space-y-2">
               <Label htmlFor="class-desc">班级描述</Label>
               <Input id="class-desc" value={cDesc} onChange={(e) => setCDesc(e.target.value)} placeholder="选填：教学计划、备注等" />
@@ -1010,7 +1087,38 @@ function ClassTab() {
                   {classes.map((c) => (
                     <TableRow key={c.id} className="border-b border-border/50 hover:bg-muted/50">
                       <TableCell className="px-4 py-3 font-medium text-foreground">{c.name}</TableCell>
-                      <TableCell className="px-4 py-3 font-mono text-primary">{c.code}</TableCell>
+                      <TableCell className="px-4 py-3 font-mono text-primary">
+                        {/^\d{6}$/.test(String(c.code || "")) ? (
+                          c.code
+                        ) : (
+                          <span className="flex items-center gap-2">
+                            <span className="text-destructive">{c.code || "—"}</span>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-6 px-2 text-xs"
+                              onClick={async () => {
+                                try {
+                                  const r = await tapi<{ ok: boolean; code?: string; error?: string }>(
+                                    `/api/teacher/classes/${c.id}`,
+                                    { method: "PATCH", body: JSON.stringify({}) },
+                                  );
+                                  if (r.ok) {
+                                    window.alert(`已修复为数字班级码：${r.code}\n请重新告知学生。`);
+                                    load();
+                                  } else {
+                                    window.alert(r.error || "修复失败");
+                                  }
+                                } catch (e: any) {
+                                  window.alert(e?.message || "修复失败");
+                                }
+                              }}
+                            >
+                              修复为数字码
+                            </Button>
+                          </span>
+                        )}
+                      </TableCell>
                       <TableCell className="px-4 py-3 text-muted-foreground">{c.studentCount ?? 0}</TableCell>
                       <TableCell className="px-4 py-3 text-muted-foreground">{c.questionCount ?? 0}</TableCell>
                       <TableCell className="px-4 py-3 text-muted-foreground">{c.assignmentCount ?? 0}</TableCell>
