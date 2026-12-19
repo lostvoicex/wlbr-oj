@@ -87,3 +87,10 @@ src/components/error-boundary.tsx  # 全局错误边界 + FetchError 重试块
 - 严禁在 JSX 渲染中使用 typeof window / Date.now() / Math.random()（用 'use client' + useEffect/useState）。
 - 字体资源在 globals.css 顶部 `@import`（Google Fonts 用 CN 域 `fonts.googleapis.cn`），不用 head。
 - 修改任何代码前先读 AGENTS.md / DESIGN.md。
+
+## 生产环境操作约束（用户明确要求，每次优化必须遵守）
+- **测试/验证一律登录演示账号**：教师端 `demo / oj2026`。
+- **不要改动用户已创建的班级和老师账号**：不在已有班级里添加/删除测试学员，不修改/删除老师账号，不重命名/重建用户班级。
+- **验证优先只读**：能用 GET 查询验证的就不要写数据；必须写入验证时，在**本地开发环境**（MockStore 内存数据，重启即重置）做，不在生产库产生测试数据。
+- 若历史上曾在生产产生过测试数据，只清理自己刚创建的临时数据，且清理后确认不影响用户真实数据。
+- 部署只更新代码与重建容器，不动数据卷 / 不重置数据库 / 不改 `.env` 中除必要的模型名外的配置。
