@@ -37,6 +37,11 @@ function token() {
     return "";
   }
 }
+function clearToken() {
+  try {
+    localStorage.removeItem("oj_teacher");
+  } catch {}
+}
 async function tapi<T = any>(url: string, options: RequestInit = {}) {
   return req<T>(url, {
     ...options,
@@ -900,6 +905,101 @@ function ClassTab() {
   const [codeMode, setCodeMode] = useState<"random" | "custom">("random");
   const [formError, setFormError] = useState("");
 
+  // 学员管理（内嵌，不跳转页面）
+  const [manageClass, setManageClass] = useState<any>(null);
+  const [stuList, setStuList] = useState<any[]>([]);
+  const [stuLoading, setStuLoading] = useState(false);
+  const [stuMsg, setStuMsg] = useState("");
+  const [newStuNames, setNewStuNames] = useState("");
+  const [addingStu, setAddingStu] = useState(false);
+
+  const loadStudents = async (classId: number) => {
+    setStuLoading(true);
+    try {
+      const r = await tapi<{ ok: boolean; students?: any[]; error?: string }>(`/api/teacher/students?classId=${classId}`);
+      if (r.ok) setStuList(r.students || []);
+      else setStuMsg(r.error || "加载学生失败");
+    } catch (e: any) {
+      if (e?.message === "unauthorized") { clearToken(); router.replace("/teacher/login"); return; }
+      setStuMsg(e?.message || "加载学生失败");
+    } finally {
+      setStuLoading(false);
+    }
+  };
+
+  const openManage = (c: any) => {
+    setManageClass(c);
+    setStuMsg("");
+    setNewStuNames("");
+    setStuList([]);
+    loadStudents(c.id);
+  };
+
+  const addStudents = async () => {
+    if (!manageClass) return;
+    if (!newStuNames.trim()) { setStuMsg("请输入学生姓名，每行一个"); return; }
+    // 解析为结构化 rows，避免后端按逗号拆分 names 时把「姓名,密码」的密码误当成新学生
+    const rows = newStuNames
+      .split(/\n+/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => {
+        const m = line.match(/^([^,，]+)[,，](.+)$/);
+        if (m) return { name: m[1].trim(), password: m[2].trim() };
+        return { name: line };
+      })
+      .filter((r) => r.name);
+    if (rows.length === 0) { setStuMsg("请输入学生姓名，每行一个"); setAddingStu(false); return; }
+    setAddingStu(true);
+    setStuMsg("");
+    try {
+      const r = await tapi<{ ok: boolean; count?: number; skipCount?: number; password?: string; error?: string }>(`/api/teacher/classes/${manageClass.id}/students`, {
+        method: "POST",
+        body: JSON.stringify({ rows }),
+      });
+      if (r.ok) {
+        setStuMsg(`成功添加 ${r.count ?? 0} 名学员${r.skipCount ? `，跳过 ${r.skipCount} 名重名` : ""}，默认密码 ${r.password || "123456"}`);
+        setNewStuNames("");
+        loadStudents(manageClass.id);
+        load();
+      } else setStuMsg(r.error || "添加失败");
+    } catch (e: any) {
+      if (e?.message === "unauthorized") { clearToken(); router.replace("/teacher/login"); return; }
+      setStuMsg(e?.message || "添加失败");
+    } finally {
+      setAddingStu(false);
+    }
+  };
+
+  const delStudent = async (sid: number) => {
+    if (!window.confirm("确定删除该学员？其答题记录将一并删除。")) return;
+    try {
+      const r = await tapi<{ ok: boolean; error?: string }>(`/api/teacher/students/${sid}`, { method: "DELETE" });
+      if (r.ok) { loadStudents(manageClass.id); load(); }
+      else setStuMsg(r.error || "删除失败");
+    } catch (e: any) {
+      if (e?.message === "unauthorized") { clearToken(); router.replace("/teacher/login"); return; }
+      setStuMsg(e?.message || "删除失败");
+    }
+  };
+
+  const resetPw = async (sid: number) => {
+    const pw = window.prompt("为该学员设置新密码（至少 4 位）：", "123456");
+    if (pw == null) return;
+    if (pw.trim().length < 4) { setStuMsg("密码至少 4 位"); return; }
+    try {
+      const r = await tapi<{ ok: boolean; error?: string }>(`/api/teacher/students/${sid}`, {
+        method: "PATCH",
+        body: JSON.stringify({ password: pw.trim() }),
+      });
+      if (r.ok) setStuMsg("密码已重置");
+      else setStuMsg(r.error || "重置失败");
+    } catch (e: any) {
+      if (e?.message === "unauthorized") { clearToken(); router.replace("/teacher/login"); return; }
+      setStuMsg(e?.message || "重置失败");
+    }
+  };
+
   // 生成 6 位纯数字班级码（与学生端数字键盘输入一致）
   const randomCode = () => String(Math.floor(100000 + Math.random() * 900000));
   const switchMode = (m: "random" | "custom") => {
@@ -1124,7 +1224,7 @@ function ClassTab() {
                       <TableCell className="px-4 py-3 text-muted-foreground">{c.assignmentCount ?? 0}</TableCell>
                       <TableCell className="px-4 py-3 text-right">
                         <div className="flex items-center justify-end gap-2">
-                          <Button variant="ghost" size="sm" onClick={() => router.push(`/teacher/classes/${c.id}`)}>
+                          <Button variant="ghost" size="sm" onClick={() => openManage(c)}>
                             管理学生
                           </Button>
                           <Button variant="ghost" size="sm" onClick={() => router.push(`/teacher/questions?classId=${c.id}`)}>
@@ -1146,6 +1246,71 @@ function ClassTab() {
           )}
         </CardContent>
       </Card>
+
+      {/* 学员管理面板（内嵌，选中班级后展开） */}
+      {manageClass && (
+        <Card className="mt-4 rounded-2xl shadow-sm">
+          <CardHeader className="pb-2">
+            <div className="flex items-center justify-between">
+              <CardTitle className="text-base">👥 {manageClass.name} · 学员管理（{stuList.length} 人）</CardTitle>
+              <Button variant="ghost" size="sm" onClick={() => setManageClass(null)}>收起</Button>
+            </div>
+            <p className="text-xs text-muted-foreground">班级码 {manageClass.code} · 学生凭班级码 + 姓名 + 密码登录，默认密码 123456</p>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {/* 添加学员 */}
+            <div className="space-y-2">
+              <Label>添加学员（每行一个姓名；也可用「姓名,密码」指定密码，支持逗号/换行分隔批量导入）</Label>
+              <textarea
+                value={newStuNames}
+                onChange={(e) => setNewStuNames(e.target.value)}
+                placeholder={"示例：\n小明\n小红\n小刚,abc123"}
+                rows={4}
+                className="w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-primary/30"
+              />
+              <Button onClick={addStudents} disabled={addingStu} className="rounded-full">
+                {addingStu ? "添加中..." : "➕ 添加学员"}
+              </Button>
+            </div>
+            {stuMsg && <p className="text-sm text-blue-600">{stuMsg}</p>}
+
+            {/* 学员列表 */}
+            {stuLoading ? (
+              <div className="flex justify-center py-6 text-sm text-muted-foreground">加载学员中...</div>
+            ) : stuList.length === 0 ? (
+              <p className="text-sm text-muted-foreground">该班还没有学员，在上方输入姓名添加。</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="px-4 py-2 text-left">姓名</TableHead>
+                      <TableHead className="px-4 py-2 text-left">提交数</TableHead>
+                      <TableHead className="px-4 py-2 text-left">正确率</TableHead>
+                      <TableHead className="px-4 py-2 text-right">操作</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {stuList.map((s: any) => (
+                      <TableRow key={s.id}>
+                        <TableCell className="px-4 py-2 font-medium">{s.name}</TableCell>
+                        <TableCell className="px-4 py-2 text-muted-foreground">{s.totalProblem ?? 0}</TableCell>
+                        <TableCell className="px-4 py-2 text-muted-foreground">{s.accuracy ?? 0}%</TableCell>
+                        <TableCell className="px-4 py-2 text-right">
+                          <div className="flex items-center justify-end gap-2">
+                            <Button variant="ghost" size="sm" onClick={() => resetPw(s.id)}>重置密码</Button>
+                            <Button variant="ghost" size="sm" className="text-destructive hover:bg-destructive/10" onClick={() => delStudent(s.id)}>删除</Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }
