@@ -43,6 +43,7 @@ import {
 } from "@/components/ui/checkbox";
 import { Plus, Calendar, Clock, Trash2, Edit, Eye, Copy, Download, Send } from "lucide-react";
 import { toast } from "sonner";
+import { teacherApi } from "@/lib/teacher-client";
 
 interface Assignment {
   id: number;
@@ -115,22 +116,17 @@ export default function TeacherAssignmentsPage() {
   async function fetchData() {
     setLoading(true);
     try {
-      const [assignRes, classRes, quesRes] = await Promise.all([
-        fetch(`/api/teacher/assignments${classFilter && classFilter !== "all" ? `?classId=${classFilter}` : ""}`, { credentials: "include" }),
-        fetch("/api/teacher/classes", { credentials: "include" }),
-        fetch("/api/teacher/questions?onlyNew=1", { credentials: "include" }),
-      ]);
       const [assignData, classData, quesData] = await Promise.all([
-        assignRes.json(),
-        classRes.json(),
-        quesRes.json(),
+        teacherApi<{ ok: boolean; assignments?: Assignment[]; error?: string }>(`/api/teacher/assignments${classFilter && classFilter !== "all" ? `?classId=${classFilter}` : ""}`),
+        teacherApi<{ ok: boolean; classes?: any[] }>(`/api/teacher/classes`),
+        teacherApi<{ ok: boolean; questions?: any[] }>(`/api/teacher/questions?onlyNew=1`),
       ]);
-      if (assignData.ok) setAssignments(assignData.assignments);
-      else if (assignRes.status === 401) router.push("/teacher/login");
-      if (classData.ok) setClasses(classData.classes);
-      if (quesData.ok) setQuestions(quesData.questions);
-    } catch {
-      toast.error("网络错误");
+      if (assignData.ok) setAssignments(assignData.assignments || []);
+      if (classData.ok) setClasses(classData.classes || []);
+      if (quesData.ok) setQuestions(quesData.questions || []);
+    } catch (e: any) {
+      if (e?.status === 401) { router.push("/teacher/login"); return; }
+      toast.error(e?.message || "网络错误");
     } finally {
       setLoading(false);
     }
@@ -166,10 +162,8 @@ export default function TeacherAssignmentsPage() {
     try {
       const url = editingAssignment ? `/api/teacher/assignments/${editingAssignment.id}` : "/api/teacher/assignments";
       const method = editingAssignment ? "PUT" : "POST";
-      const res = await fetch(url, {
+      const data = await teacherApi<{ ok: boolean; error?: string }>(url, {
         method,
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
         body: JSON.stringify({
           classId: Number(formData.classId),
           title: formData.title.trim(),
@@ -178,7 +172,6 @@ export default function TeacherAssignmentsPage() {
           questionIds: formData.questionIds,
         }),
       });
-      const data = await res.json();
       if (data.ok) {
         toast.success(editingAssignment ? "任务已更新" : "任务创建成功");
         setShowCreateDialog(false);
@@ -186,8 +179,9 @@ export default function TeacherAssignmentsPage() {
       } else {
         toast.error(data.error || "操作失败");
       }
-    } catch {
-      toast.error("网络错误");
+    } catch (e: any) {
+      if (e?.status === 401) { router.push("/teacher/login"); return; }
+      toast.error(e?.message || "网络错误");
     } finally {
       setSubmitting(false);
     }
@@ -196,19 +190,18 @@ export default function TeacherAssignmentsPage() {
   async function handleDelete(id: number) {
     if (!confirm("确定要删除这个任务吗？")) return;
     try {
-      const res = await fetch(`/api/teacher/assignments/${id}`, {
+      const data = await teacherApi<{ ok: boolean; error?: string }>(`/api/teacher/assignments/${id}`, {
         method: "DELETE",
-        credentials: "include",
       });
-      const data = await res.json();
       if (data.ok) {
         toast.success("任务已删除");
         fetchData();
       } else {
         toast.error(data.error || "删除失败");
       }
-    } catch {
-      toast.error("网络错误");
+    } catch (e: any) {
+      if (e?.status === 401) { router.push("/teacher/login"); return; }
+      toast.error(e?.message || "网络错误");
     }
   }
 
@@ -242,13 +235,13 @@ export default function TeacherAssignmentsPage() {
           </div>
           <nav className="flex items-center gap-1 overflow-x-auto pb-1">
             <Button variant="ghost" size="sm" onClick={() => router.push("/teacher")}>概览</Button>
-            <Button variant="ghost" size="sm" onClick={() => router.push("/teacher/classes")}>我的班级</Button>
+            <Button variant="ghost" size="sm" onClick={() => router.push("/teacher")}>我的班级</Button>
             <Button variant="ghost" size="sm" onClick={() => router.push("/teacher/questions")}>题库管理</Button>
-            <Button variant="ghost" size="sm" onClick={() => router.push("/teacher/generate")}>AI 出题</Button>
+            <Button variant="ghost" size="sm" onClick={() => router.push("/teacher")}>AI 出题</Button>
             <Button variant="default" size="sm" className="bg-primary text-primary-foreground whitespace-nowrap">作业布置</Button>
-            <Button variant="ghost" size="sm" onClick={() => router.push("/teacher/analytics")}>学情分析</Button>
-            <Button variant="ghost" size="sm" onClick={() => router.push("/teacher/students")}>学生档案</Button>
-            <Button variant="ghost" size="sm" onClick={() => router.push("/teacher/settings")}>设置</Button>
+            <Button variant="ghost" size="sm" onClick={() => router.push("/teacher")}>学情分析</Button>
+            <Button variant="ghost" size="sm" onClick={() => router.push("/teacher")}>学生档案</Button>
+            <Button variant="ghost" size="sm" onClick={() => router.push("/teacher")}>设置</Button>
             <Button variant="outline" size="sm" onClick={() => router.push("/teacher/login")}>退出登录</Button>
           </nav>
         </div>
@@ -357,7 +350,7 @@ export default function TeacherAssignmentsPage() {
                         </TableCell>
                         <TableCell className="text-right">
                           <div className="flex items-center justify-end gap-1">
-                            <Button variant="ghost" size="icon" onClick={() => router.push(`/teacher/assignments/${a.id}`)} title="查看详情">
+                            <Button variant="ghost" size="icon" onClick={() => router.push(`/teacher`)} title="返回工作台">
                               <Eye className="h-4 w-4" />
                             </Button>
                             {(a.status === "draft" || a.status === "scheduled") && (

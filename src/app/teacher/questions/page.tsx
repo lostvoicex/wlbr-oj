@@ -31,6 +31,7 @@ import {
 } from "@/components/ui/select";
 import { Plus, Search, Filter, Download, Edit, Trash2, Eye, Copy } from "lucide-react";
 import { toast } from "sonner";
+import { teacherApi } from "@/lib/teacher-client";
 
 interface Question {
   id: number;
@@ -92,17 +93,15 @@ export default function TeacherQuestionsPage() {
       if (languageFilter && languageFilter !== "all") params.set("language", languageFilter);
       if (visibilityFilter && visibilityFilter !== "all") params.set("visibility", visibilityFilter);
 
-      const res = await fetch(`/api/teacher/questions?${params.toString()}`, { credentials: "include" });
-      const data = await res.json();
+      const data = await teacherApi<{ ok: boolean; questions: Question[]; error?: string }>(`/api/teacher/questions?${params.toString()}`);
       if (data.ok) {
         setQuestions(data.questions);
-      } else if (res.status === 401) {
-        router.push("/teacher/login");
       } else {
         toast.error(data.error || "加载题库失败");
       }
-    } catch {
-      toast.error("网络错误");
+    } catch (e: any) {
+      if (e?.status === 401) { router.push("/teacher/login"); return; }
+      toast.error(e?.message || "网络错误");
     } finally {
       setLoading(false);
     }
@@ -111,19 +110,18 @@ export default function TeacherQuestionsPage() {
   async function handleDeleteQuestion(id: number) {
     if (!confirm("确定要删除这道题吗？此操作不可恢复。")) return;
     try {
-      const res = await fetch(`/api/teacher/questions/${id}`, {
+      const data = await teacherApi<{ ok: boolean; error?: string }>(`/api/teacher/questions/${id}`, {
         method: "DELETE",
-        credentials: "include",
       });
-      const data = await res.json();
       if (data.ok) {
         toast.success("题目已删除");
         fetchQuestions();
       } else {
         toast.error(data.error || "删除失败");
       }
-    } catch {
-      toast.error("网络错误");
+    } catch (e: any) {
+      if (e?.status === 401) { router.push("/teacher/login"); return; }
+      toast.error(e?.message || "网络错误");
     }
   }
 
@@ -192,13 +190,13 @@ export default function TeacherQuestionsPage() {
           </div>
           <nav className="flex items-center gap-1 overflow-x-auto pb-1">
             <Button variant="ghost" size="sm" onClick={() => router.push("/teacher")}>概览</Button>
-            <Button variant="ghost" size="sm" onClick={() => router.push("/teacher/classes")}>我的班级</Button>
+            <Button variant="ghost" size="sm" onClick={() => router.push("/teacher")}>我的班级</Button>
             <Button variant="default" size="sm" className="bg-primary text-primary-foreground whitespace-nowrap">题库管理</Button>
-            <Button variant="ghost" size="sm" onClick={() => router.push("/teacher/generate")}>AI 出题</Button>
+            <Button variant="ghost" size="sm" onClick={() => router.push("/teacher")}>AI 出题</Button>
             <Button variant="ghost" size="sm" onClick={() => router.push("/teacher/assignments")}>作业布置</Button>
-            <Button variant="ghost" size="sm" onClick={() => router.push("/teacher/analytics")}>学情分析</Button>
-            <Button variant="ghost" size="sm" onClick={() => router.push("/teacher/students")}>学生档案</Button>
-            <Button variant="ghost" size="sm" onClick={() => router.push("/teacher/settings")}>设置</Button>
+            <Button variant="ghost" size="sm" onClick={() => router.push("/teacher")}>学情分析</Button>
+            <Button variant="ghost" size="sm" onClick={() => router.push("/teacher")}>学生档案</Button>
+            <Button variant="ghost" size="sm" onClick={() => router.push("/teacher")}>设置</Button>
             <Button variant="outline" size="sm" onClick={() => router.push("/teacher/login")}>退出登录</Button>
           </nav>
         </div>
@@ -215,8 +213,8 @@ export default function TeacherQuestionsPage() {
             <Button variant="outline" size="sm" onClick={exportQuestions} disabled={questions.length === 0} className="gap-1">
               <Download className="h-3.5 w-3.5" /> 导出 CSV
             </Button>
-            <Button variant="default" size="sm" onClick={() => router.push("/teacher/questions/new")} className="gap-1">
-              <Plus className="h-3.5 w-3.5" /> 新建题目
+            <Button variant="default" size="sm" onClick={() => router.push("/teacher")} className="gap-1">
+              <Plus className="h-3.5 w-3.5" /> AI 出题
             </Button>
           </div>
         </div>
@@ -289,8 +287,8 @@ export default function TeacherQuestionsPage() {
             ) : questions.length === 0 ? (
               <div className="py-12 text-center text-muted-foreground">
                 <p className="mb-2">暂无题目</p>
-                <Button variant="outline" onClick={() => router.push("/teacher/questions/new")} className="gap-1">
-                  <Plus className="h-3.5 w-3.5" /> 创建第一道题
+                <Button variant="outline" onClick={() => router.push("/teacher")} className="gap-1">
+                  <Plus className="h-3.5 w-3.5" /> 去 AI 出题
                 </Button>
               </div>
             ) : (
@@ -346,10 +344,10 @@ export default function TeacherQuestionsPage() {
                         </TableCell>
                         <TableCell className="text-right">
                           <div className="flex items-center justify-end gap-1">
-                            <Button variant="ghost" size="icon" onClick={() => router.push(`/teacher/questions/${q.id}`)} title="查看详情">
+                            <Button variant="ghost" size="icon" onClick={() => window.open(`/question/${q.id}`, "_blank")} title="预览题目">
                               <Eye className="h-4 w-4" />
                             </Button>
-                            <Button variant="ghost" size="icon" onClick={() => router.push(`/teacher/questions/${q.id}/edit`)} title="编辑">
+                            <Button variant="ghost" size="icon" onClick={() => window.open(`/question/${q.id}`, "_blank")} title="查看">
                               <Edit className="h-4 w-4" />
                             </Button>
                             <Button variant="ghost" size="icon" onClick={() => {

@@ -738,7 +738,16 @@ export class MockStore {
         level: v.total && v.correct / v.total >= 0.8 ? "mastered" : v.total && v.correct / v.total >= 0.6 ? "learning" : v.total ? "weak" : "none",
       }));
       const mastered = studentKnowledge.filter((k) => k.level === "mastered").map((k) => k.knowledge_point);
-      const weak = studentKnowledge.filter((k) => k.level === "weak").map((k) => k.knowledge_point);
+      // weak 返回对象数组（含 knowledge_point / accuracy / recommend），前端需要访问 .recommend
+      const weak = studentKnowledge
+        .filter((k) => k.level === "weak")
+        .map((k) => {
+          const recs = mockQuestions
+            .filter((q) => q.knowledge_point === k.knowledge_point && q.id !== undefined)
+            .slice(0, 3)
+            .map((q) => ({ id: q.id, title: q.title, difficulty: q.difficulty }));
+          return { knowledge_point: k.knowledge_point, accuracy: k.accuracy, recommend: recs };
+        });
       return {
         studentId: s.id,
         name: s.name,

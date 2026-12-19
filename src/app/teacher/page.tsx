@@ -150,7 +150,7 @@ export default function TeacherPage() {
               <TabsTrigger value="assign" className="shrink-0 whitespace-nowrap rounded-xl data-[state=active]:bg-orange-500 data-[state=active]:text-white data-[state=inactive]:bg-white data-[state=inactive]:text-gray-700">布置作业</TabsTrigger>
               <TabsTrigger value="archive" className="shrink-0 whitespace-nowrap rounded-xl data-[state=active]:bg-orange-500 data-[state=active]:text-white data-[state=inactive]:bg-white data-[state=inactive]:text-gray-700">教学记录</TabsTrigger>
               <TabsTrigger value="analytics" className="shrink-0 whitespace-nowrap rounded-xl data-[state=active]:bg-orange-500 data-[state=active]:text-white data-[state=inactive]:bg-white data-[state=inactive]:text-gray-700">学情分析</TabsTrigger>
-              <TabsTrigger value="exam" className="shrink-0 whitespace-nowrap rounded-xl data-[state=active]:bg-orange-500 data-[state=active]:text-white data-[state=inactive]:bg-white data-[state=inactive]:text-gray-700">考试管理</TabsTrigger>
+              <TabsTrigger value="exam" className="shrink-0 whitespace-nowrap rounded-xl data-[state=active]:bg-orange-500 data-[state=active]:text-white data-[state=inactive]:bg-white data-[state=inactive]:text-gray-700">试卷管理</TabsTrigger>
             </TabsList>
           </div>
 
@@ -880,7 +880,7 @@ function GenTab() {
           </ul>
         </div>
       )}
-      {result?.ok && Array.isArray(result.inserted) && result.inserted.some((q: any) => q.id) && (
+      {result?.ok && Array.isArray(result.inserted) && result.inserted.length > 0 && (
         <GeneratedPaper questions={result.inserted} classes={classList} knowledgePoint={form.knowledgePoint} />
       )}
     </section>
@@ -1019,10 +1019,10 @@ function ClassTab() {
                           <Button variant="ghost" size="sm" onClick={() => router.push(`/teacher/classes/${c.id}`)}>
                             管理学生
                           </Button>
-                          <Button variant="ghost" size="sm" onClick={() => router.push(`/teacher/classes/${c.id}/questions`)}>
+                          <Button variant="ghost" size="sm" onClick={() => router.push(`/teacher/questions?classId=${c.id}`)}>
                             题目管理
                           </Button>
-                          <Button variant="ghost" size="sm" onClick={() => router.push(`/teacher/classes/${c.id}/assignments`)}>
+                          <Button variant="ghost" size="sm" onClick={() => router.push(`/teacher/assignments?classId=${c.id}`)}>
                             作业管理
                           </Button>
                           <Button variant="ghost" size="sm" className="text-destructive hover:bg-destructive/10" onClick={() => deleteClass(c.id)}>
@@ -1142,8 +1142,8 @@ function QuestionTab() {
                           {q.submitCount ? `${q.overallAccuracy}%` : "未做"}
                         </Badge>
                       </TableCell>
-                      <TableCell className="px-4 py-3 text-right">
-                        <Button variant="ghost" size="sm" onClick={() => router.push(`/teacher/questions/${q.id}`)}>编辑</Button>
+                      <TableCell className="px-4 py-3 text-right whitespace-nowrap">
+                        <Button variant="ghost" size="sm" onClick={() => window.open(`/question/${q.id}`, "_blank")}>预览</Button>
                         <Button variant="ghost" size="sm" className="text-destructive hover:bg-destructive/10" onClick={async () => { if (window.confirm("确定删除？")) { const r = await tapi(`/api/teacher/questions/${q.id}`, { method: "DELETE" }); if (r.ok) load(); else window.alert(r.error || "删除失败"); } }}>删除</Button>
                       </TableCell>
                     </TableRow>
@@ -1166,18 +1166,18 @@ function QuestionTab() {
   );
 }
 
-/* ========================= 考试管理 Tab ========================= */
+/* ========================= 考试管理 Tab（复用 assignment 系统） ========================= */
 function ExamTab() {
-  const router = useRouter();
-  const [exams, setExams] = useState<any[]>([]);
+  const [tasks, setTasks] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   const load = async () => {
     setLoading(true);
+    setError("");
     try {
-      const r = await tapi<{ ok: boolean; exams?: any[]; error?: string }>("/api/teacher/exams");
-      if (r.ok) setExams(r.exams || []);
+      const r = await tapi<{ ok: boolean; assignments?: any[]; error?: string }>("/api/teacher/assignments");
+      if (r.ok) setTasks(r.assignments || []);
       else setError(r.error || "加载失败");
     } catch (e: any) {
       setError(e?.message || "加载失败");
@@ -1188,10 +1188,10 @@ function ExamTab() {
 
   useEffect(() => { load(); }, []);
 
-  async function deleteExam(id: number) {
-    if (!window.confirm("确定删除该考试？关联记录将一并删除，不可恢复。")) return;
+  async function deleteTask(id: number) {
+    if (!window.confirm("确定删除该试卷？关联的学生进度记录将一并删除，不可恢复。")) return;
     try {
-      const r = await tapi<{ ok: boolean; error?: string }>(`/api/teacher/exams/${id}`, { method: "DELETE" });
+      const r = await tapi<{ ok: boolean; error?: string }>(`/api/teacher/assignments/${id}`, { method: "DELETE" });
       if (r.ok) load();
       else window.alert(r.error || "删除失败");
     } catch (e: any) {
@@ -1199,50 +1199,90 @@ function ExamTab() {
     }
   }
 
+  async function toggleEnd(id: number, ended: boolean) {
+    try {
+      const r = await tapi<{ ok: boolean; error?: string }>(`/api/teacher/assignments/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ ended: !ended }),
+      });
+      if (r.ok) load();
+      else window.alert(r.error || "操作失败");
+    } catch (e: any) {
+      window.alert(e?.message || "操作失败");
+    }
+  }
+
   if (loading) return <div className="py-20 text-center text-muted-foreground">加载中…</div>;
-  if (error) return <div className="py-20 text-center text-destructive" onClick={load}>🌧️ {error}（点击重试）</div>;
+  if (error) return <div className="py-20 text-center text-destructive cursor-pointer" onClick={load}>🌧️ {error}（点击重试）</div>;
+
+  const statusBadge = (t: any) => {
+    if (t.ended) return <Badge className="bg-gray-100 text-gray-600">已结束</Badge>;
+    if (t.publishAt && new Date(t.publishAt).getTime() > Date.now())
+      return <Badge className="bg-blue-50 text-blue-700">定时发布</Badge>;
+    return <Badge className="bg-emerald-50 text-emerald-700">进行中</Badge>;
+  };
 
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-extrabold text-foreground">考试管理</h1>
-        <Button onClick={() => router.push("/teacher/exams/new")} className="bg-primary text-primary-foreground hover:bg-primary/90">＋ 创建考试</Button>
+        <div>
+          <h1 className="text-2xl font-extrabold text-foreground">试卷管理</h1>
+          <p className="text-sm text-muted-foreground mt-1">管理已发布的试卷和任务，查看完成情况、结束或删除</p>
+        </div>
       </div>
 
       <Card className="rounded-2xl border-border">
         <CardContent className="p-0">
-          {exams.length === 0 ? (
-            <div className="py-12 text-center text-muted-foreground">暂无考试，点击上方「创建考试」开始</div>
+          {tasks.length === 0 ? (
+            <div className="py-12 text-center text-muted-foreground">
+              <p className="mb-2">暂无试卷</p>
+              <p className="text-xs">前往「AI 出题」或「布置作业」创建试卷后，这里会自动展示</p>
+            </div>
           ) : (
             <div className="overflow-x-auto">
               <Table>
                 <TableHeader>
                   <TableRow className="border-b border-border">
-                    <TableHead className="px-4 py-3 text-left font-semibold text-muted-foreground">考试名称</TableHead>
+                    <TableHead className="px-4 py-3 text-left font-semibold text-muted-foreground">试卷名称</TableHead>
                     <TableHead className="px-4 py-3 text-left font-semibold text-muted-foreground">班级</TableHead>
                     <TableHead className="px-4 py-3 text-left font-semibold text-muted-foreground">题目数</TableHead>
-                    <TableHead className="px-4 py-3 text-left font-semibold text-muted-foreground">开始时间</TableHead>
-                    <TableHead className="px-4 py-3 text-left font-semibold text-muted-foreground">结束时间</TableHead>
+                    <TableHead className="px-4 py-3 text-left font-semibold text-muted-foreground">发布时间</TableHead>
+                    <TableHead className="px-4 py-3 text-left font-semibold text-muted-foreground">截止时间</TableHead>
+                    <TableHead className="px-4 py-3 text-left font-semibold text-muted-foreground">完成情况</TableHead>
                     <TableHead className="px-4 py-3 text-left font-semibold text-muted-foreground">状态</TableHead>
                     <TableHead className="px-4 py-3 text-right font-semibold text-muted-foreground">操作</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {exams.map((e) => (
-                    <TableRow key={e.id} className="border-b border-border/50 hover:bg-muted/50">
-                      <TableCell className="px-4 py-3 font-medium text-foreground">{e.name}</TableCell>
-                      <TableCell className="px-4 py-3 text-muted-foreground">{e.className}</TableCell>
-                      <TableCell className="px-4 py-3 text-muted-foreground">{e.questionCount}</TableCell>
-                      <TableCell className="px-4 py-3 text-muted-foreground">{e.startTime ? new Date(e.startTime).toLocaleString() : "—"}</TableCell>
-                      <TableCell className="px-4 py-3 text-muted-foreground">{e.endTime ? new Date(e.endTime).toLocaleString() : "—"}</TableCell>
-                      <TableCell className="px-4 py-3">
-                        <Badge className={e.status === "running" ? "bg-emerald-50 text-emerald-700" : e.status === "ended" ? "bg-gray-100 text-gray-600" : "bg-blue-50 text-blue-700"}>
-                          {e.status === "running" ? "进行中" : e.status === "ended" ? "已结束" : "未开始"}
-                        </Badge>
+                  {tasks.map((t) => (
+                    <TableRow key={t.id} className="border-b border-border/50 hover:bg-muted/50">
+                      <TableCell className="px-4 py-3 font-medium text-foreground">{t.title}</TableCell>
+                      <TableCell className="px-4 py-3 text-muted-foreground">{t.className || "—"}</TableCell>
+                      <TableCell className="px-4 py-3 text-muted-foreground">{t.questionCount || t.item_count || 0}</TableCell>
+                      <TableCell className="px-4 py-3 text-muted-foreground text-sm">
+                        {t.publishAt ? new Date(t.publishAt).toLocaleString("zh-CN") : "—"}
                       </TableCell>
-                      <TableCell className="px-4 py-3 text-right">
-                        <Button variant="ghost" size="sm" onClick={() => router.push(`/teacher/exams/${e.id}`)}>查看详情</Button>
-                        <Button variant="ghost" size="sm" className="text-destructive hover:bg-destructive/10" onClick={() => deleteExam(e.id)}>删除</Button>
+                      <TableCell className="px-4 py-3 text-muted-foreground text-sm">
+                        {t.deadline ? new Date(t.deadline).toLocaleString("zh-CN") : "—"}
+                      </TableCell>
+                      <TableCell className="px-4 py-3 text-sm">
+                        {t.submitCount > 0 ? (
+                          <span className={t.completedCount === t.submitCount ? "text-green-600 font-medium" : "text-primary"}>
+                            {t.completedCount}/{t.submitCount}
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </TableCell>
+                      <TableCell className="px-4 py-3">{statusBadge(t)}</TableCell>
+                      <TableCell className="px-4 py-3 text-right whitespace-nowrap">
+                        {!t.ended && (
+                          <Button variant="ghost" size="sm" onClick={() => toggleEnd(t.id, false)}>结束</Button>
+                        )}
+                        {t.ended && (
+                          <Button variant="ghost" size="sm" onClick={() => toggleEnd(t.id, true)}>重新开放</Button>
+                        )}
+                        <Button variant="ghost" size="sm" className="text-destructive hover:bg-destructive/10" onClick={() => deleteTask(t.id)}>删除</Button>
                       </TableCell>
                     </TableRow>
                   ))}
