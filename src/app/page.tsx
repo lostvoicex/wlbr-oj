@@ -207,6 +207,9 @@ export default function LoginPage() {
                 placeholder="请输入密码（老师会告诉你）"
                 className="text-base"
               />
+              <p className="text-xs text-muted-foreground">
+                新同学默认密码一般是 <span className="font-mono font-semibold text-foreground">123456</span>，老师也可能单独告诉你哦
+              </p>
               {error && <p className="text-sm text-destructive">{error}</p>}
               <Button
                 onClick={handleLogin}

@@ -252,12 +252,13 @@ function normalizeAnswer(v: unknown, type: GenType): string {
 }
 
 // ---------- 单题型生成 ----------
-async function callType(
+/** 单次 LLM 调用生成 count 道题（count 已由外层分批控制为小批量）。 */
+async function callOnce(
   type: GenType,
   opts: GenOptions,
+  count: number,
   headers?: Record<string, string>,
 ): Promise<unknown[]> {
-  const count = opts.batchCounts?.[type] ?? (type === "choice" ? 15 : type === "multi" ? 5 : type === "judge" ? 10 : 2);
   const langCn =
     opts.language === "cpp"
       ? "C++"
@@ -325,6 +326,8 @@ async function callType(
     ],
     temperature: 0.92,
     headers,
+    // 限制单次输出长度，避免无限生成拖慢/被截断；编程题单题输出大，给足空间。
+    maxTokens: Math.min(8192, Math.max(2048, count * (type === "program" ? 1600 : 700))),
   });
 
   const data = extractJson(res);
@@ -333,6 +336,35 @@ async function callType(
     throw new Error("JSON 中缺少 questions 数组");
   }
   return list;
+}
+
+/**
+ * 按题型生成目标数量题目，内部拆成小批量多次调用 LLM。
+ * 目的：单批题少 → 单次请求返回更快、进度日志更密集、单批失败只影响该批，
+ * 避免一次性让 LLM 生成几十道题（尤其 PPT 全文 prompt）导致长时间无响应、看似卡死。
+ */
+async function callType(
+  type: GenType,
+  opts: GenOptions,
+  headers?: Record<string, string>,
+): Promise<unknown[]> {
+  const total = opts.batchCounts?.[type] ?? (type === "choice" ? 15 : type === "multi" ? 10 : type === "judge" ? 10 : 2);
+  const batchSize = type === "program" ? 1 : 5; // 编程题输出大，一次 1 道最稳
+  const batches = Math.max(1, Math.ceil(total / batchSize));
+  const all: unknown[] = [];
+  for (let b = 0; b < batches; b++) {
+    const batchCount = Math.min(batchSize, total - b * batchSize);
+    if (batchCount <= 0) break;
+    if (batches > 1) {
+      opts.onProgress?.({
+        level: "info",
+        text: `[${typeLabel(type)}] 第 ${b + 1}/${batches} 批（${batchCount} 道）生成中…`,
+      });
+    }
+    const items = await callOnce(type, opts, batchCount, headers);
+    all.push(...items);
+  }
+  return all;
 }
 
 function typeLabel(t: GenType): string {

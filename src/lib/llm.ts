@@ -44,7 +44,7 @@ export function llmMode(): "openai-compat" {
 }
 
 function chatEndpoint(base: string): string {
-  let b = base.replace(/\/+$/, "");
+  const b = base.replace(/\/+$/, "");
   if (b.endsWith("/chat/completions")) return b;
   if (b.endsWith("/v1")) return b + "/chat/completions";
   return b + "/v1/chat/completions";
@@ -85,10 +85,16 @@ interface ChatOptions {
   headers?: Record<string, string>;
   json?: boolean;
   maxTokens?: number;
+  /** 单次请求超时（毫秒）。默认 120s；可用环境变量 LLM_TIMEOUT_MS 覆盖。 */
+  timeoutMs?: number;
 }
 
+const DEFAULT_TIMEOUT_MS = Number(process.env.LLM_TIMEOUT_MS) > 0
+  ? Number(process.env.LLM_TIMEOUT_MS)
+  : 120_000;
+
 export async function chat(opts: ChatOptions): Promise<string> {
-  const { system, messages, temperature = 0.7, headers, maxTokens } = opts;
+  const { system, messages, temperature = 0.7, headers, maxTokens, timeoutMs } = opts;
   const baseURL = process.env.LLM_BASE_URL;
   const apiKey = process.env.LLM_API_KEY;
 
@@ -108,6 +114,7 @@ export async function chat(opts: ChatOptions): Promise<string> {
     temperature,
   };
   if (maxTokens) body.max_tokens = maxTokens;
+  const budget = timeoutMs && timeoutMs > 0 ? timeoutMs : DEFAULT_TIMEOUT_MS;
   let res: Response;
   try {
     res = await fetch(chatEndpoint(baseURL), {
@@ -118,9 +125,18 @@ export async function chat(opts: ChatOptions): Promise<string> {
         ...(headers || {}),
       },
       body: JSON.stringify(body),
+      // 关键：必须有超时，否则上游 hang 会让出题 job 永远卡在 running（前端永远转圈）。
+      signal: AbortSignal.timeout(budget),
     });
   } catch (e) {
-    throw new LlmError("other", `LLM 网络请求失败：${(e as Error).message}`);
+    const err = e as Error;
+    if (err?.name === "TimeoutError" || err?.name === "AbortError") {
+      throw new LlmError(
+        "other",
+        `LLM 响应超时（>${Math.round(budget / 1000)} 秒未返回）。可能是单次出题量过大或上游繁忙，请减少题量或稍后重试。`,
+      );
+    }
+    throw new LlmError("other", `LLM 网络请求失败：${err.message}`);
   }
   if (!res.ok) {
     const text = await res.text().catch(() => "");
@@ -157,6 +173,7 @@ export async function probeLLM(headers?: Record<string, string>): Promise<LlmPro
       temperature: 0,
       maxTokens: 1,
       headers,
+      timeoutMs: 20_000,
     });
     return { ok: true, kind: "other", mode, model: currentModel() };
   } catch (e) {

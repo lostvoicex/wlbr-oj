@@ -38,7 +38,7 @@ const hashWithSalt = (password: string, salt: string) =>
   `scrypt$${salt}$${crypto.scryptSync(password, salt, 64).toString("hex")}`;
 
 const HASH = hashWithSalt("oj2026", "mock_teacher_salt_2026");
-const STUDENT_HASH = hashWithSalt("123", "mock_student_salt_2026");
+const STUDENT_HASH = hashWithSalt("123456", "mock_student_salt_2026");
 
 const isoDaysAgo = (days: number, hour = 10) => {
   const d = new Date();
@@ -467,7 +467,14 @@ export class MockStore {
   }
   async createStudent(data: any) {
     const id = Math.max(0, ...mockStudents.map((s) => s.id)) + 1;
-    const row = { id, password: STUDENT_HASH, last_active: new Date().toISOString(), ...data };
+    // 密码必须存 scrypt 哈希，否则 verifyPassword 永远失败（历史 bug：明文/空密码导致学生登录不上）
+    let pwd = data.password;
+    if (pwd == null || pwd === "") {
+      pwd = STUDENT_HASH; // 未设置 → 默认密码哈希
+    } else if (!String(pwd).startsWith("scrypt$")) {
+      pwd = hashPassword(String(pwd)); // 明文 → 哈希
+    }
+    const row = { ...data, id, password: pwd, last_active: data.last_active || new Date().toISOString() };
     mockStudents.push(row);
     return row;
   }
