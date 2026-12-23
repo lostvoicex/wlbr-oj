@@ -2,7 +2,7 @@
  * AI 出题引擎（服务端专用）。三段独立 LLM 调用（单选15 / 判断10 / 编程2）,
  * 严格 JSON 输出 + 容错解析 + 入库前自动验证流水线（结构校验 / 沙箱实跑 / 难度超纲检测）。
  */
-import { chat } from "./llm";
+import { chat, LlmError } from "./llm";
 import { getStore } from "./db";
 import { verifyReferenceCode } from "./judge";
 import { isValidMultiKey, normalizeMultiAnswer } from "./answers";
@@ -326,8 +326,9 @@ async function callOnce(
     ],
     temperature: 0.92,
     headers,
-    // 限制单次输出长度，避免无限生成拖慢/被截断；编程题单题输出大，给足空间。
-    maxTokens: Math.min(8192, Math.max(2048, count * (type === "program" ? 1600 : 700))),
+    // 必须足够大：若输出被 max_tokens 截断，JSON 不闭合、extractJson 抛"JSON 未闭合"，
+    // 整批解析失败→反复重试→0 入库（表现为"一直在验证却不出题"）。分批后单批输出可控，8192 对单批充足。
+    maxTokens: 8192,
   });
 
   const data = extractJson(res);
@@ -584,12 +585,15 @@ export async function generateQuestions(
         log("info", `[${typeName(t)}] AI 返回 ${items.length} 道候选，开始逐题验证…`);
       } catch (e) {
         log("fail", `[${typeName(t)}] AI 调用/解析失败：${(e as Error).message.slice(0, 120)}`);
-        if (attempts > 2) {
+        // LLM 欠费/未配置等不可恢复错误：立即失败并给出真实原因，不做无谓重试（否则用户空等、感觉"一直验证"）。
+        const unrecoverable =
+          e instanceof LlmError && (e.kind === "billing" || e.kind === "unavailable");
+        if (attempts > 2 || unrecoverable) {
           result.failures.push({
             type: t,
-            reason: `LLM 调用/解析失败(已重试${attempts - 1}次)：${
-              (e as Error).message.slice(0, 200)
-            }`,
+            reason: unrecoverable
+              ? `LLM 服务不可用：${(e as Error).message.slice(0, 200)}`
+              : `LLM 调用/解析失败(已重试${attempts - 1}次)：${(e as Error).message.slice(0, 200)}`,
           });
           break;
         }

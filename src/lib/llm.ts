@@ -112,6 +112,8 @@ export async function chat(opts: ChatOptions): Promise<string> {
     model: currentModel(),
     messages: msgs,
     temperature,
+    // 明确非流式：本封装用 res.json() 解析，避免某些网关默认 stream=true 返回 SSE 导致解析失败。
+    stream: false,
   };
   if (maxTokens) body.max_tokens = maxTokens;
   const budget = timeoutMs && timeoutMs > 0 ? timeoutMs : DEFAULT_TIMEOUT_MS;
@@ -146,6 +148,42 @@ export async function chat(opts: ChatOptions): Promise<string> {
       `LLM HTTP ${res.status}: ${text.slice(0, 500)}`,
       res.status,
     );
+  }
+  // 上游可能强制返回 SSE（忽略 stream:false，如部分聚合网关）。此时按 SSE 解析，累加正文增量（忽略思考链）。
+  const contentType = res.headers.get("content-type") || "";
+  if (contentType.includes("text/event-stream")) {
+    const raw = await res.text();
+    let content = "";
+    for (const line of raw.split("\n")) {
+      const t = line.trim();
+      if (!t.startsWith("data:")) continue;
+      const payload = t.slice(5).trim();
+      if (!payload || payload === "[DONE]") continue;
+      try {
+        const j = JSON.parse(payload) as {
+          error?: { code?: string; message?: string };
+          choices?: Array<{ delta?: { content?: string }; message?: { content?: string } }>;
+        };
+        // 上游业务错误（欠费/模型不存在/限流等）必须以真实原因抛出，不能吞成"无正文"。
+        if (j.error) {
+          const em = j.error.message || JSON.stringify(j.error);
+          const sig = `${j.error.code || ""} ${em}`;
+          const kind = /balance|overdue|quota|billing|欠费|资源点|积分|insufficient/i.test(sig)
+            ? "billing"
+            : "other";
+          throw new LlmError(kind, `上游 LLM 返回错误：${em.slice(0, 300)}`);
+        }
+        const piece = j.choices?.[0]?.delta?.content ?? j.choices?.[0]?.message?.content;
+        if (typeof piece === "string") content += piece;
+      } catch (e) {
+        if (e instanceof LlmError) throw e;
+        // 否则跳过 keep-alive 注释行或非 JSON 片段
+      }
+    }
+    if (!content.trim()) {
+      throw new LlmError("other", "上游 SSE 响应中未解析到有效正文内容");
+    }
+    return content;
   }
   const data = (await res.json()) as {
     choices?: Array<{ message?: { content?: string } }>;
